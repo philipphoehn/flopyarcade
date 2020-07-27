@@ -14,3 +14,4 @@ script:
 
 after_success:
   - docker run -p 81:81 flopyarcade/master codecov --token="00000000-0000-0000-0000-000000000000"
+  - docker run -p 81:81 flopyarcade/master bash <(curl -s https://codecov.io/bash)
