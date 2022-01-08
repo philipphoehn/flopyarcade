@@ -20,7 +20,10 @@ from flopy.mf6.modflow.mfgwfwel import ModflowGwfwel
 from flopy.modpath import Modpath6 as Modpath
 from flopy.modpath import Modpath6Bas as ModpathBas
 from flopy.plot import PlotMapView
-from flopy.utils import CellBudgetFile, HeadFile, MfGrdFile, PathlineFile
+# from flopy.utils import CellBudgetFile, HeadFile, MfGrdFile, PathlineFile
+# from flopy.utils import CellBudgetFile
+from flopy.utils import HeadFile, PathlineFile
+from flopy.mf6.utils.binarygrid_util import MfGrdFile
 from glob import glob
 from imageio import get_writer, imread
 from itertools import chain, product
@@ -42,7 +45,7 @@ from numpy import sum as numpySum
 from numpy import abs as numpyAbs
 from numpy.random import randint, random, randn, uniform
 from numpy.random import seed as numpySeed
-from os import chdir, environ, listdir, makedirs, pathsep, remove, rmdir
+from os import chdir, chmod, environ, listdir, makedirs, pathsep, remove, rmdir
 from os.path import abspath, dirname, exists, join, sep
 from platform import system
 from shutil import rmtree
@@ -58,6 +61,12 @@ from xmipy import XmiWrapper
 from logging import getLogger, FATAL
 environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
 getLogger('tensorflow').setLevel(FATAL)
+
+# currently ignoring nested array error
+import warnings
+# from numpy import VisibleDeprecationWarning
+# warnings.filterwarnings("ignore", category=VisibleDeprecationWarning)
+warnings.filterwarnings("ignore")
 
 # additional imports for agents
 from collections import deque, defaultdict
@@ -96,10 +105,6 @@ from tempfile import TemporaryDirectory
 # https://stackoverflow.com/questions/40615795/pathos-enforce-spawning-on-linux
 pathosHelpers.mp.context._force_start_method('spawn')
 
-# currently ignoring nested array error
-import warnings
-from numpy import VisibleDeprecationWarning
-warnings.filterwarnings("ignore", category=VisibleDeprecationWarning)
 
 # to avoid thread erros
 # https://stackoverflow.com/questions/52839758/matplotlib-and-runtimeerror-main-thread-is-not-in-main-loop
@@ -522,8 +527,6 @@ class FloPyAgent():
                 # sharedArrayActions = self.loadActions()
                 # tLoadActionsOnce = time() - t0LoadActionsOnce
                 # print('Loading actions took', tLoadActionsOnce, 's')
-
-
 
                 t0NoveltySearch = time()
                 # args = [iAgent for iAgent in self.agentsUnique]
@@ -3302,40 +3305,67 @@ class FloPyEnv():
         Executables have to be specified or located in simulators subfolder.
         """
 
+        from ctypes import sizeof, c_voidp
+        from platform import system as platformSystem
+
+        c_voidp = sizeof(c_voidp)
+        if c_voidp == 4:
+            bits = 32
+        elif c_voidp == 8:
+            bits = 64
+
         # setting name of MODFLOW and MODPATH executables
-        if system() == 'Windows':
+        if platformSystem() == 'Windows':
+            
+            if bits == 32:
+                subfolder = 'win32'
+            elif bits == 64:
+                subfolder = 'win64'
+
             if PATHMF2005 is None:
                 self.exe_name = join(self.wrkspc, 'simulators',
-                                     'MF2005.1_12', 'bin', 'mf2005'
+                                     subfolder, 'mf2005'
                                      ) + '.exe'
             elif PATHMF2005 is not None:
                 self.exe_name = PATHMF2005
             if PATHMP6 is None:
                 self.exe_mp = join(self.wrkspc, 'simulators',
-                                   'modpath.6_0', 'bin', 'mp6'
+                                   subfolder, 'mp6'
                                    ) + '.exe'
             elif PATHMP6 is not None:
                 self.exe_mp = PATHMP6
             if PATHMF6DLL is None:
                 self.PATHMF6DLL = join(self.wrkspc, 'simulators',
-                                       'mf6.2.0', 'bin', 'libmf6'
+                                       subfolder, 'libmf6'
                                        ) + '.dll'
             elif PATHMF6DLL is not None:
                 self.PATHMF6DLL = PATHMF6DLL
 
-        elif system() == 'Linux':
+        elif platformSystem() == 'Linux' or platformSystem() == 'Darwin':
+            
+            if platformSystem() == 'Linux':
+                subfolder = 'linux'
+            elif platformSystem() == 'Darwin':
+                subfolder = 'mac'
+
             if PATHMF2005 is None:
-                self.exe_name = join(self.wrkspc, 'simulators', 'mf2005')
+                self.exe_name = join(self.wrkspc, 'simulators', subfolder, 'mf2005')
+                chmod(self.exe_name, 0o775)
             elif PATHMF2005 is not None:
                 self.exe_name = PATHMF2005
+                chmod(self.exe_name, 0o775)
             if PATHMP6 is None:
-                self.exe_mp = join(self.wrkspc, 'simulators', 'mp6')
+                self.exe_mp = join(self.wrkspc, 'simulators', subfolder, 'mp6')
+                chmod(self.exe_mp, 0o775)
             elif PATHMP6 is not None:
                 self.exe_mp = PATHMP6
+                chmod(self.exe_mp, 0o775)
             if PATHMF6DLL is None:
-                self.PATHMF6DLL = join(self.wrkspc, 'simulators', 'libmf6') + '.so'
+                self.PATHMF6DLL = join(self.wrkspc, 'simulators', subfolder, 'libmf6') + '.so'
+                chmod(self.PATHMF6DLL, 0o775)
             elif PATHMF6DLL is not None:
                 self.PATHMF6DLL = PATHMF6DLL
+                chmod(self.PATHMF6DLL, 0o775)
 
         else:
             print('Operating system is unknown.')
@@ -5180,7 +5210,7 @@ class FloPyEnv():
         return data
 
 class FloPyArcade():
-    """Instance of a FLoPy arcade game.
+    """Instance of a FloPy arcade game.
 
     Initializes a game agent and environment. Then allows to play the game.
     """
