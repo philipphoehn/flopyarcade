@@ -25,6 +25,7 @@ pytestmark = pytest.mark.slow
 
 class TestFloPyEnvPlay(unittest.TestCase):
 
+    @pytest.mark.timeout(7200)
     def test_FloPyEnvPlay_noExceptionRaised(self):
         """Test a game run of every existing environment."""
 
