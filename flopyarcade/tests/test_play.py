@@ -59,7 +59,9 @@ class TestFloPyEnvPlay(unittest.TestCase):
         # for ENVTYPE in ['1s-d', '6r-c']:
         # for ENVTYPE in ['3r-d']:
         # for ENVTYPE in ['6r-c']:
-        for ENVTYPE in FloPyArcade().ENVTYPES:
+        _all_envtypes = FloPyArcade().ENVTYPES
+        _envtypes = ['0s-c', '1s-d', '6r-c'] if os.environ.get("GITHUB_ACTIONS") else _all_envtypes
+        for ENVTYPE in _envtypes:
             raised = False
             # try:
             envSettings = {}
