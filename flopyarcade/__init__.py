@@ -58,4 +58,10 @@ except ImportError:
         print(f'flopyarcade WARNING: FloPyAgent unavailable: {e}')
         FloPyAgent = None
 
-__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent']
+__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'SurrogateBoost']
+
+try:
+    from .surrogate_boost import SurrogateBoost
+except ImportError as e:
+    print(f'flopyarcade WARNING: SurrogateBoost unavailable: {e}')
+    SurrogateBoost = None

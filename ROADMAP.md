@@ -96,7 +96,7 @@ The monolithic `flopyarcade.py` has been **split into focused modules**:
 
 | # | Task | Impact | Status |
 |---|------|--------|--------|
-| C1 | **Surrogate model**: test sim-boost factor, recall test | Med | ❌ Research |
+| C1 | **Surrogate model**: hybrid Darcy boost + ONNX fallback | Med | ✅ Implemented (surrogate_boost.py) |
 | C2 | **Novelty length-invariance fix**: normalize per-pair score by episode count | High | 🔄 PR [#45](https://github.com/philipphoehn/flopyarcade/pull/45) open |
 | C3 | **Why is best-reward agent inconsistent?** | High | ❌ Open bug |
 | C4 | **Duplicate agents after restart?** | Med | ❌ Open bug |
@@ -285,7 +285,7 @@ Phase 3:
 | A3 | Feed 2D head + velocity + pressure arrays into Conv2D (reshape observations) |
 | A7 | Hyperparameter optimisation (Optuna) for ConvNet + DQN |
 | A9 | Multiple initial runs → high-variability seed set |
-| C1 | Surrogate model speedup test |
+| C1 | Surrogate model speedup test (surrogate_boost.py, 23 tests) |
 
 **Deliverable:** ConvNet ingesting full 2D fields. Beats 1D-MLP on ENVTYPE 2/3. HP search config.
 
