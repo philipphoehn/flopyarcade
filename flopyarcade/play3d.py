@@ -8,9 +8,13 @@ Renders the groundwater environment in 3D using matplotlib 3D:
 - Trajectory locked to surface
 - Optimized: grid cached, batched draws
 
+Default: live onscreen rendering (like 2D play.py)
+Optional: save animation as MP4 or GIF
+
 Usage:
-    python -m flopyarcade.play3d --mode demo --output animation.gif
-    python -m flopyarcade.play3d --mode live --envtype 1s-d --output frame.png
+    python -m flopyarcade.play3d                          # live onscreen (demo)
+    python -m flopyarcade.play3d --mode live --envtype 1s-d  # live MODFLOW
+    python -m flopyarcade.play3d --save --format mp4 --output anim.mp4
 """
 
 import argparse
@@ -20,9 +24,6 @@ import io
 import time
 import numpy as np
 from typing import Optional
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
 
 
 class MockEnv:
@@ -96,7 +97,25 @@ class MockEnv:
         return np.sqrt((p1[0] - p2[0]) ** 2 + (p1[1] - p2[1]) ** 2)
 
 
-def _render_frame(env, renderer, step_num, total_steps):
+def _setup_backend(live: bool):
+    """Choose matplotlib backend based on mode."""
+    import matplotlib
+    if live:
+        try:
+            matplotlib.use('TkAgg')
+        except Exception:
+            try:
+                matplotlib.use('Qt5Agg')
+            except Exception:
+                print('Warning: No GUI backend available, falling back to Agg')
+                matplotlib.use('Agg')
+    else:
+        matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def _render_frame(env, renderer, step_num, total_steps, plt):
     """Render one frame using the shared renderer (grid cached)."""
     fig = plt.figure(figsize=(12, 8))
     fig.patch.set_facecolor('#000000')
@@ -159,7 +178,7 @@ def _render_frame(env, renderer, step_num, total_steps):
     pl = total_steps
     bar_len = 10
     filled = int(t / pl * bar_len)
-    bar = '█' * filled + '░' * (bar_len - filled)
+    bar = '\u2588' * filled + '\u2591' * (bar_len - filled)
     hud = f'SCORE: {score}\nTIME: {t}/{pl}d  [{bar}]'
     fig.text(0.03, 0.96, hud, fontsize=10, color='#00ff88',
              va='top', ha='left', family='monospace', fontweight='bold',
@@ -179,17 +198,19 @@ def _render_frame(env, renderer, step_num, total_steps):
     return fig
 
 
-def run_demo(output_path='animation_3d.gif', nsteps=30,
-             nrow=40, ncol=40, width=1200, height=800):
-    """Generate a 3D animation with a synthetic environment."""
-    import imageio
+def run_demo(nsteps=30, nrow=40, ncol=40,
+             save=False, output_path='animation_3d.mp4', fmt='mp4', fps=10):
+    """Run 3D demo. Live onscreen by default; optional file export."""
     from .render3d import Render3D
+
+    live = not save
+    plt = _setup_backend(live)
 
     print(f"Creating MockEnv ({nrow}x{ncol})...")
     env = MockEnv(nrow=nrow, ncol=ncol)
-    renderer = Render3D(env, headless=True)
+    renderer = Render3D(env, headless=not live)
 
-    print(f"Rendering {nsteps} frames...")
+    print(f"Rendering {nsteps} frames ({'live onscreen' if live else 'saving to ' + output_path})...")
     t0 = time.time()
     frames = []
 
@@ -197,18 +218,25 @@ def run_demo(output_path='animation_3d.gif', nsteps=30,
         env.step()
         renderer.record_trajectory()
 
-        fig = _render_frame(env, renderer, step + 1, nsteps)
+        fig = _render_frame(env, renderer, step + 1, nsteps, plt)
 
-        # Save frame as RGB array
-        buf = io.BytesIO()
-        fig.savefig(buf, format='png', dpi=100, bbox_inches='tight',
-                    facecolor='#000000')
-        buf.seek(0)
-        from PIL import Image
-        img = np.array(Image.open(buf).convert('RGB'))
-        frames.append(img)
-        buf.close()
-        plt.close(fig)
+        if save:
+            # Save frame as RGB array for video encoding
+            buf = io.BytesIO()
+            fig.savefig(buf, format='png', dpi=100, bbox_inches='tight',
+                        facecolor='#000000')
+            buf.seek(0)
+            from PIL import Image
+            img = np.array(Image.open(buf).convert('RGB'))
+            # Ensure even dimensions for libx264
+            if img.shape[0] % 2 != 0:
+                img = img[:img.shape[0]-1]
+            if img.shape[1] % 2 != 0:
+                img = img[:, :img.shape[1]-1]
+            frames.append(img)
+            buf.close()
+
+        plt.pause(1.0 / fps)
 
         if step % 10 == 0:
             print(f"  Frame {step+1}/{nsteps}")
@@ -217,66 +245,82 @@ def run_demo(output_path='animation_3d.gif', nsteps=30,
             print("  Particle reached destination!")
             break
 
+    plt.close('all')
     elapsed = time.time() - t0
-    fps = len(frames) / elapsed if elapsed > 0 else 0
-    print(f"  {len(frames)} frames in {elapsed:.2f}s ({fps:.1f} FPS)")
+    print(f"  {step+1} frames in {elapsed:.2f}s")
 
-    # Save GIF
-    if frames:
-        imageio.mimsave(output_path, frames, duration=120)
-        size_kb = os.path.getsize(output_path) // 1024
-        print(f"Animation saved: {output_path} ({size_kb} KB, {len(frames)} frames)")
+    if save and frames:
+        import imageio
+        ext = output_path.rsplit('.', 1)[-1].lower()
+        if ext == 'gif':
+            imageio.mimsave(output_path, frames, duration=int(1000/fps))
+        else:
+            imageio.mimsave(output_path, frames, fps=fps,
+                            codec='libx264', macro_block_size=1)
+        size_mb = os.path.getsize(output_path) / (1024*1024)
+        print(f"Animation saved: {output_path} ({size_mb:.1f} MB, {len(frames)} frames)")
 
-    # Single high-res frame
-    single_path = os.path.splitext(output_path)[0] + '_frame.png'
-    if frames:
-        env2 = MockEnv(nrow=nrow, ncol=ncol)
-        renderer2 = Render3D(env2, headless=True)
-        for s in range(nsteps):
-            env2.step()
-            renderer2.record_trajectory()
-            if env2.done:
-                break
-        fig2 = _render_frame(env2, renderer2, nsteps, nsteps)
-        fig2.savefig(single_path, dpi=150, bbox_inches='tight',
-                     facecolor='#000000')
-        plt.close(fig2)
-        size_kb = os.path.getsize(single_path) // 1024
-        print(f"Single frame saved: {single_path} ({size_kb} KB)")
-
-    return output_path
+    return output_path if save else None
 
 
-def run_live(output_path='frame3d.png', envtype='1s-d'):
-    """Render a live environment (requires MODFLOW)."""
-    from flopyarcade import FloPyEnv
+def run_live(envtype='1s-d', save=False, output_path='frame3d.png'):
+    """Render a live MODFLOW environment onscreen (or save single frame)."""
     from .render3d import render_environment_3d
+    from flopyarcade import FloPyEnv
+
+    live = not save
+    plt = _setup_backend(live)
 
     print(f"Creating live environment (ENVTYPE={envtype})...")
     env = FloPyEnv(ENVTYPE=envtype, nRow=25, nCol=25, flagRender=False)
     env.reset()
 
-    print("Rendering 3D frame...")
-    path = render_environment_3d(env, output_path=output_path, elevation_scale=1.0)
-    print(f"Saved: {path}")
+    print("Rendering 3D frame onscreen...")
+    path = render_environment_3d(env, output_path=output_path if save else None,
+                                  elevation_scale=1.0)
+    if save:
+        print(f"Saved: {path}")
     return path
 
 
 def main():
     parser = argparse.ArgumentParser(description='FloPyArcade 3D Visualization')
-    parser.add_argument('--mode', choices=['demo', 'live'], default='demo')
-    parser.add_argument('--output', default='animation_3d.gif')
-    parser.add_argument('--nsteps', type=int, default=30)
-    parser.add_argument('--nrow', type=int, default=40)
-    parser.add_argument('--ncol', type=int, default=40)
-    parser.add_argument('--envtype', default='1s-d')
+    parser.add_argument('--mode', choices=['demo', 'live'], default='demo',
+                        help='demo=synthetic, live=MODFLOW (default: demo)')
+    parser.add_argument('--save', action='store_true',
+                        help='save animation to file (default: live onscreen)')
+    parser.add_argument('--format', choices=['mp4', 'gif'], default='mp4',
+                        help='export format when --save is set (default: mp4)')
+    parser.add_argument('--output', default=None,
+                        help='output file path (default: animation_3d.mp4 or .gif)')
+    parser.add_argument('--nsteps', type=int, default=30,
+                        help='number of steps (default: 30)')
+    parser.add_argument('--nrow', type=int, default=40,
+                        help='grid rows (default: 40)')
+    parser.add_argument('--ncol', type=int, default=40,
+                        help='grid columns (default: 40)')
+    parser.add_argument('--fps', type=int, default=10,
+                        help='frame rate (default: 10)')
+    parser.add_argument('--envtype', default='1s-d',
+                        help='environment type for live mode (default: 1s-d)')
     args = parser.parse_args()
 
+    # Determine output path
+    if args.save:
+        if args.output:
+            output_path = args.output
+        else:
+            output_path = f'animation_3d.{args.format}'
+    else:
+        output_path = None
+
     if args.mode == 'demo':
-        run_demo(output_path=args.output, nsteps=args.nsteps,
-                 nrow=args.nrow, ncol=args.ncol)
+        run_demo(nsteps=args.nsteps, nrow=args.nrow, ncol=args.ncol,
+                 save=args.save, output_path=output_path,
+                 fmt=args.format, fps=args.fps)
     elif args.mode == 'live':
-        run_live(output_path=args.output, envtype=args.envtype)
+        run_live(envtype=args.envtype, save=args.save,
+                 output_path=output_path or 'frame3d.png')
 
 
 if __name__ == '__main__':
