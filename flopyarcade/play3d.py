@@ -183,7 +183,7 @@ def run_demo(output_path='animation_3d.gif', nsteps=30,
              nrow=40, ncol=40, width=1200, height=800):
     """Generate a 3D animation with a synthetic environment."""
     import imageio
-    from render3d import Render3D
+    from .render3d import Render3D
 
     print(f"Creating MockEnv ({nrow}x{ncol})...")
     env = MockEnv(nrow=nrow, ncol=ncol)
@@ -250,7 +250,7 @@ def run_demo(output_path='animation_3d.gif', nsteps=30,
 def run_live(output_path='frame3d.png', envtype='1s-d'):
     """Render a live environment (requires MODFLOW)."""
     from flopyarcade import FloPyEnv
-    from render3d import render_environment_3d
+    from .render3d import render_environment_3d
 
     print(f"Creating live environment (ENVTYPE={envtype})...")
     env = FloPyEnv(ENVTYPE=envtype, nRow=25, nCol=25, flagRender=False)
