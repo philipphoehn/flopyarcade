@@ -9,4 +9,5 @@ flopyarcade/temp/
 flopyarcade/www/
 .git/
 .coverage
-coverage.xml
+coverage.xml.a0proj/
+.agent_state/
