@@ -8,6 +8,7 @@ Renders the groundwater flow environment in 3D using matplotlib 3D:
 - Optimized: precomputed grid, batched draws, minimal per-frame cost
 
 Works with any matplotlib backend (live TkAgg/QtAgg or headless Agg).
+Compatible with both MockEnv (snake_case) and FloPyEnv (camelCase) attributes.
 """
 
 import numpy as np
@@ -41,10 +42,13 @@ class Render3D:
         self.elevation_scale = elevation_scale
         self.fig_size = fig_size
 
-        self.nrow = env.nrow
-        self.ncol = env.ncol
-        self.delr = getattr(env, 'delr', 100.0)
-        self.delc = getattr(env, 'delc', 100.0)
+        # Handle both snake_case (MockEnv) and camelCase (FloPyEnv)
+        self.nrow = getattr(env, 'nrow', None) or getattr(env, 'nRow', 25)
+        self.ncol = getattr(env, 'ncol', None) or getattr(env, 'nCol', 25)
+        self.delr = (getattr(env, 'delr', None) or getattr(env, 'DELr', None)
+                     or env.extentX / self.ncol)
+        self.delc = (getattr(env, 'delc', None) or getattr(env, 'DELc', None)
+                     or env.extentY / self.nrow)
         self.extentX = env.extentX
         self.extentY = env.extentY
         self.zTop = getattr(env, 'zTop', 50.0)
@@ -52,8 +56,17 @@ class Render3D:
 
         self.trajectory: List[Tuple[float, float, float]] = []
         self._grid_cache = None
+        self._fig = None
+        self._ax = None
 
     # ─── Grid (cached) ───
+    def _get_heads_2d(self):
+        """Get heads as 2D array (squeeze leading layer dim if present)."""
+        heads = np.asarray(self.env.heads, dtype=float)
+        if heads.ndim == 3:
+            heads = heads[0]
+        return heads
+
     def _build_grid(self):
         """Build 3D grid once, cache for reuse."""
         if self._grid_cache is not None:
@@ -63,11 +76,14 @@ class Render3D:
         y = np.linspace(0, self.extentY, self.nrow + 1)
         X, Y = np.meshgrid(x, y)
 
-        heads = np.asarray(self.env.heads, dtype=float)
+        heads = self._get_heads_2d()
         if heads.shape != (self.nrow, self.ncol):
-            from scipy.ndimage import zoom
-            heads = zoom(heads, (self.nrow / heads.shape[0],
-                                 self.ncol / heads.shape[1]), order=1)
+            try:
+                from scipy.ndimage import zoom
+                heads = zoom(heads, (self.nrow / heads.shape[0],
+                                     self.ncol / heads.shape[1]), order=1)
+            except ImportError:
+                heads = np.resize(heads, (self.nrow, self.ncol))
 
         # Bilinear cell-centre → node interpolation (vectorised)
         head_nodes = np.zeros((self.nrow + 1, self.ncol + 1))
@@ -84,7 +100,7 @@ class Render3D:
 
     def _interpolate_head(self, px, py):
         """Bilinear head at (px, py)."""
-        heads = np.asarray(self.env.heads, dtype=float)
+        heads = self._get_heads_2d()
         ci = np.clip(px / self.delr - 0.5, 0, self.ncol - 1)
         ri = np.clip(self.nrow - 1 - (py / self.delc - 0.5), 0, self.nrow - 1)
         c0, r0 = int(ci), int(ri)
@@ -100,20 +116,17 @@ class Render3D:
 
     def _get_particle_position(self):
         c = self.env.particleCoords
-        return self._pos3d(c[0], c[1])
+        # Handle both 2D [x,y] and 3D [x,y,z] coordinate arrays
+        return self._pos3d(float(c[0]), float(c[1]))
 
     def _get_well_position(self):
         c = self.env.wellCoords
-        return self._pos3d(c[0], c[1])
+        # Handle both 2D [x,y] and 3D [x,y,z] coordinate arrays
+        return self._pos3d(float(c[0]), float(c[1]))
 
     # ─── Render ───
-    def render(self, save_path=None, title=None):
-        """Render one cyberpunk 3D frame."""
-        fig = plt.figure(figsize=self.fig_size)
-        fig.patch.set_facecolor(BG)
-        ax = fig.add_subplot(111, projection='3d')
-        ax.set_facecolor(BG)
-
+    def _draw_frame(self, ax, step_num=None, total_steps=None):
+        """Draw all elements onto an existing 3D axis."""
         X, Y, Z, head_nodes = self._build_grid()
         cmap = getattr(cm, self.colormap)
         norm = Normalize(head_nodes.min(), head_nodes.max())
@@ -141,17 +154,22 @@ class Render3D:
                 s_unique, idx_unique = np.unique(s_orig, return_index=True)
                 traj_u = traj[idx_unique]
                 if len(s_unique) >= 3:
-                    from scipy.interpolate import PchipInterpolator
-                    s_new = np.linspace(0.0, s_unique[-1], len(s_unique) * 10)
-                    traj = np.column_stack([
-                        PchipInterpolator(s_unique, traj_u[:, c])(s_new)
-                        for c in range(3)
-                    ])
+                    try:
+                        from scipy.interpolate import PchipInterpolator
+                        s_new = np.linspace(0.0, s_unique[-1], len(s_unique) * 10)
+                        traj = np.column_stack([
+                            PchipInterpolator(s_unique, traj_u[:, c])(s_new)
+                            for c in range(3)
+                        ])
+                    except ImportError:
+                        traj = traj_u
+                    n = len(traj)
                 else:
                     traj = np.linspace(traj_u[0], traj_u[-1], 20)
-                n = len(traj)
+                    n = 20
             elif n == 2:
                 traj = np.linspace(traj[0], traj[1], 20)
+                n = 20
             ax.plot(traj[:, 0], traj[:, 1], traj[:, 2],
                     color=MAGENTA, lw=2.0, alpha=0.7, zorder=5)
             step = max(1, n // 15)
@@ -180,18 +198,18 @@ class Render3D:
 
         # 6. Capture zone ring
         if hasattr(self.env, 'wellRadius'):
-            cr = self.env.wellRadius
+            cr = float(self.env.wellRadius)
             ax.plot(wpos[0] + cr * np.cos(theta),
                     wpos[1] + cr * np.sin(theta),
                     np.full(32, wpos[2] + 0.02),
                     color=CYAN, lw=2, alpha=0.25, zorder=4)
 
         # 7. Boundaries
-        if hasattr(self.env, 'headSpecNorth') and self.env.headSpecNorth is not None:
+        if hasattr(self.env, 'headSpecNorth') and getattr(self.env, 'headSpecNorth', None) is not None:
             zl = head_nodes.max() * 0.15
             ax.plot([0, self.extentX], [self.extentY, self.extentY], [zl, zl],
                     color='#ff8800', lw=2, alpha=0.4)
-        if hasattr(self.env, 'headSpecSouth') and self.env.headSpecSouth is not None:
+        if hasattr(self.env, 'headSpecSouth') and getattr(self.env, 'headSpecSouth', None) is not None:
             zl = head_nodes.max() * 0.15
             ax.plot([0, self.extentX], [0, 0], [zl, zl],
                     color='#ff8800', lw=2, alpha=0.4)
@@ -199,12 +217,18 @@ class Render3D:
         # 8. HUD
         envtype = getattr(self.env, 'ENVTYPE', '?')
         score = getattr(self.env, 'rewardCurrent', 0)
-        t = getattr(self.env, 'timeStep', 0)
-        pl = getattr(self.env, 'periodLength', 50)
-        hud = f'SCORE: {score}\nTIME: {t}d  [{int(t/pl*10)*"█" + int(10-t/pl*10)*"░"}]  {t}/{pl}'
-        fig.text(0.03, 0.96, hud, fontsize=10, color=NEON_GREEN,
-                 va='top', ha='left', family='monospace', fontweight='bold',
-                 zorder=20)
+        t = getattr(self.env, 'timeStep', 0) if step_num is None else step_num
+        pl = getattr(self.env, 'periodLength', 50) if total_steps is None else total_steps
+        if pl > 0:
+            bar_len = 10
+            filled = int(min(1.0, t / pl) * bar_len)
+            bar = '█' * filled + '░' * (bar_len - filled)
+        else:
+            bar = '░' * 10
+        hud = f'SCORE: {score:.1f}\nTIME: {t}d  [{bar}]  {t}/{int(pl)}'
+        ax.figure.text(0.03, 0.96, hud, fontsize=10, color=NEON_GREEN,
+                       va='top', ha='left', family='monospace', fontweight='bold',
+                       zorder=20)
 
         # 9. Strip axes
         ax.grid(False)
@@ -215,8 +239,15 @@ class Render3D:
             a.pane.set_edgecolor((0, 0, 0, 0))
         ax.set_xticks([]); ax.set_yticks([]); ax.set_zticks([])
         ax.set_xlabel(''); ax.set_ylabel(''); ax.set_zlabel('')
-
         ax.view_init(elev=20, azim=-50)
+
+    def render(self, save_path=None, title=None):
+        """Render one cyberpunk 3D frame (creates new figure)."""
+        fig = plt.figure(figsize=self.fig_size)
+        fig.patch.set_facecolor(BG)
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_facecolor(BG)
+        self._draw_frame(ax)
 
         if save_path:
             os.makedirs(os.path.dirname(save_path) or '.', exist_ok=True)
@@ -228,6 +259,32 @@ class Render3D:
         else:
             plt.close(fig)
         return None
+
+    def render_live(self, step_num=None, total_steps=None):
+        """Render one frame on a persistent figure (single window)."""
+        if self._fig is None:
+            self._fig = plt.figure(figsize=self.fig_size)
+            self._fig.patch.set_facecolor(BG)
+            self._ax = self._fig.add_subplot(111, projection='3d')
+            self._ax.set_facecolor(BG)
+        else:
+            self._ax.clear()
+            self._ax.set_facecolor(BG)
+            # Remove old text
+            for txt in self._fig.texts:
+                txt.remove()
+            self._fig.texts.clear()
+
+        self._draw_frame(self._ax, step_num, total_steps)
+        self._fig.canvas.draw()
+        self._fig.canvas.flush_events()
+
+    def close(self):
+        """Close persistent figure."""
+        if self._fig is not None:
+            plt.close(self._fig)
+            self._fig = None
+            self._ax = None
 
     def record_trajectory(self):
         """Record particle position (on surface) into trajectory."""
