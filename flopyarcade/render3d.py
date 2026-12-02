@@ -7,12 +7,11 @@ Renders the groundwater flow environment in 3D using matplotlib 3D:
 - Trajectory locked to surface (bilinear head interpolation)
 - Optimized: precomputed grid, batched draws, minimal per-frame cost
 
-Works headlessly with the Agg backend (no GPU/display required).
+Works with any matplotlib backend (live TkAgg/QtAgg or headless Agg).
 """
 
 import numpy as np
 import matplotlib
-matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 from matplotlib import cm
@@ -119,28 +118,26 @@ class Render3D:
         cmap = getattr(cm, self.colormap)
         norm = Normalize(head_nodes.min(), head_nodes.max())
 
-        # 1. Terrain surface (original colormap)
+        # 1. Terrain surface
         ax.plot_surface(X, Y, Z,
                         facecolors=cmap(norm(head_nodes)),
                         alpha=self.surface_alpha,
                         linewidth=0, antialiased=True,
                         rstride=1, cstride=1)
 
-        # 2. Subtle wireframe overlay (cyberpunk grid feel)
+        # 2. Wireframe overlay
         ws = max(1, self.ncol // 12)
         ax.plot_wireframe(X[::ws, ::ws], Y[::ws, ::ws], Z[::ws, ::ws],
                           color=CYAN, alpha=0.08, lw=0.3)
 
-        # 3. Trajectory — locked to surface, neon gradient (smoothed via cubic spline)
+        # 3. Trajectory
         if len(self.trajectory) > 1:
             traj = np.array(self.trajectory)
             n = len(traj)
-            # Cubic spline subdivision for smooth curved rendering
             if n >= 3:
                 d = np.diff(traj, axis=0)
                 seg = np.sqrt((d**2).sum(axis=1))
                 s_orig = np.concatenate([[0.0], np.cumsum(seg)])
-                # Deduplicate: PCHIP requires strictly increasing x
                 s_unique, idx_unique = np.unique(s_orig, return_index=True)
                 traj_u = traj[idx_unique]
                 if len(s_unique) >= 3:
@@ -155,15 +152,13 @@ class Render3D:
                 n = len(traj)
             elif n == 2:
                 traj = np.linspace(traj[0], traj[1], 20)
-            # Batch: single plot call (fastest)
             ax.plot(traj[:, 0], traj[:, 1], traj[:, 2],
                     color=MAGENTA, lw=2.0, alpha=0.7, zorder=5)
-            # Glow dots every 3rd point
             step = max(1, n // 15)
             ax.scatter(traj[::step, 0], traj[::step, 1], traj[::step, 2],
                        color=CYAN, s=8, alpha=0.5, zorder=6)
 
-        # 4. Particle — multi-layer glow
+        # 4. Particle glow
         ppos = self._get_particle_position()
         for s, a in [(500, 0.03), (250, 0.08), (120, 0.2), (50, 0.5)]:
             ax.scatter(ppos[0], ppos[1], ppos[2],
@@ -171,7 +166,7 @@ class Render3D:
         ax.scatter(ppos[0], ppos[1], ppos[2],
                    color='white', s=30, zorder=9)
 
-        # 5. Well — neon cyan tower
+        # 5. Well
         wpos = self._get_well_position()
         theta = np.linspace(0, 2 * np.pi, 32)
         r = 0.5
@@ -191,7 +186,7 @@ class Render3D:
                     np.full(32, wpos[2] + 0.02),
                     color=CYAN, lw=2, alpha=0.25, zorder=4)
 
-        # 7. Boundaries (subtle)
+        # 7. Boundaries
         if hasattr(self.env, 'headSpecNorth') and self.env.headSpecNorth is not None:
             zl = head_nodes.max() * 0.15
             ax.plot([0, self.extentX], [self.extentY, self.extentY], [zl, zl],
@@ -211,7 +206,7 @@ class Render3D:
                  va='top', ha='left', family='monospace', fontweight='bold',
                  zorder=20)
 
-        # 9. Strip all axes
+        # 9. Strip axes
         ax.grid(False)
         for a in (ax.xaxis, ax.yaxis, ax.zaxis):
             a.set_pane_color((0, 0, 0, 0))
