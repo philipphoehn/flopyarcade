@@ -11,3 +11,4 @@ flopyarcade/www/
 .coverage
 coverage.xml.a0proj/
 .agent_state/
+.a0proj/
