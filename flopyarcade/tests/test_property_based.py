@@ -7,7 +7,7 @@ across the multi-particle module and reward computation.
 
 import pytest
 try:
-    from hypothesis import given, settings, assume
+    from hypothesis import given, settings, assume, strategies as st
     HAS_HYPOTHESIS = True
 except ImportError:
     HAS_HYPOTHESIS = False
