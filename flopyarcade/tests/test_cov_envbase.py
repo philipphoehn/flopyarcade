@@ -456,15 +456,15 @@ class TestInitializeSimulators:
 
     def test_platform_info_windows(self):
         env = make_env()
-        with patch('flopyarcade.env_base.platformSystem', return_value='Windows'):
-            with patch('flopyarcade.env_base.sizeof', return_value=8):
-                with patch('flopyarcade.env_base.c_voidp'):
+        with patch.object(_mod, 'platformSystem', return_value='Windows'):
+            with patch.object(_mod, 'sizeof', return_value=8):
+                with patch.object(_mod, 'c_voidp'):
                     result = EnvBaseMixin._get_platform_info(env)
                     assert result[0] == 'win64'
 
     def test_platform_info_unknown(self):
         env = make_env()
-        with patch('flopyarcade.env_base.platformSystem', return_value='Amiga'):
+        with patch.object(_mod, 'platformSystem', return_value='Amiga'):
             result = EnvBaseMixin._get_platform_info(env)
             assert result[0] is None
 
@@ -932,7 +932,7 @@ class TestUpdateWell:
 class TestSetupRch:
     def test_setup_rch_0sc(self):
         env = make_env(gwf=MagicMock())
-        with patch('flopyarcade.env_base.ModflowGwfrcha') as mock_rch:
+        with patch.object(_mod, 'ModflowGwfrcha') as mock_rch:
             EnvBaseMixin.setup_rch_0sc(env, 0.05)
             mock_rch.assert_called_once()
 
@@ -1342,7 +1342,7 @@ class TestSetupWells0sc:
             'well0iCol': 1, 'well0iRow': 2, 'well0Q': -100.0,
             'well1iCol': 3, 'well1iRow': 4, 'well1Q': -200.0,
         }
-        with patch('flopyarcade.env_base.ModflowGwfwel') as mock_wel:
+        with patch.object(_mod, 'ModflowGwfwel') as mock_wel:
             EnvBaseMixin.setup_wells_0sc(env)
             mock_wel.assert_called_once()
 
@@ -1356,7 +1356,7 @@ class TestCreateDiscretization:
         env = make_env(nLay=1, nRow=10, nCol=10, dRow=1.0, dCol=1.0,
                        zTop=50.0, botM=np.array([50.0, 0.0]), periodSteadiness=True)
         env.mf = MagicMock()
-        with patch('flopyarcade.env_base.ModflowDis') as mock_dis:
+        with patch.object(_mod, 'ModflowDis') as mock_dis:
             mock_dis.return_value = MagicMock()
             EnvBaseMixin.create_discretization_other(env)
             mock_dis.assert_called_once()
@@ -1366,7 +1366,7 @@ class TestCreateDiscretization:
                        zTop=50.0, botM=np.array([50.0, 0.0]), periodSteadiness=False,
                        periods=1, periodSteps=11, periodLength=1.0)
         env.mf = MagicMock()
-        with patch('flopyarcade.env_base.ModflowDis') as mock_dis:
+        with patch.object(_mod, 'ModflowDis') as mock_dis:
             mock_dis.return_value = MagicMock()
             EnvBaseMixin.create_discretization_other(env)
             mock_dis.assert_called_once()

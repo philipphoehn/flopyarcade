@@ -17,7 +17,7 @@ def _mk(name):
     sys.modules[name] = m
     return m
 
-for name in [
+_MOCK_NAMES = [
     'flopy','flopy.modflow','flopy.mf6','flopy.mf6.modflow',
     'flopy.mf6.modflow.mfgwfwel','flopy.mf6.utils','flopy.mf6.utils.binarygrid_util',
     'flopy.modpath','flopy.plot','flopy.utils','flopy.utils.binaryfile',
@@ -29,7 +29,11 @@ for name in [
     'tensorflow.keras.optimizers','tensorflow.keras.random','tensorflow.keras.backend',
     'tensorflow.compat','tensorflow.compat.v1',
     'tqdm','ipykernel','IPython','IPython.display',
-]:
+    'flopyarcade','flopyarcade.render','flopyarcade.render3d',
+]
+_saved_modules = {n: sys.modules.get(n) for n in _MOCK_NAMES}
+
+for name in _MOCK_NAMES:
     _mk(name)
 
 sys.modules['pathos.helpers'].mp = MagicMock()
@@ -64,6 +68,13 @@ sys.modules['flopyarcade.render3d'] = mod_r3d
 spec_r3d.loader.exec_module(mod_r3d)
 Render3D = mod_r3d.Render3D
 render_environment_3d = mod_r3d.render_environment_3d
+
+# Restore original sys.modules so other tests see the real package
+for _n, _orig in _saved_modules.items():
+    if _orig is not None:
+        sys.modules[_n] = _orig
+    elif _n in sys.modules:
+        del sys.modules[_n]
 
 # ──────────────────────────────────────────────────────────────────────
 # Helper: concrete subclass + mock env builder
