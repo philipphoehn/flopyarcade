@@ -98,6 +98,13 @@ finally:
     else:
         sys.modules.pop('flopyarcade', None)
 
+# Restore original sys.modules so other tests see the real package
+for _n, _orig in _saved_modules.items():
+    if _orig is not None:
+        sys.modules[_n] = _orig
+    elif _n in sys.modules:
+        del sys.modules[_n]
+
 # ──────────────────────────────────────────────────────────────────────
 # Helper: concrete subclass + mock env builder
 # ──────────────────────────────────────────────────────────────────────
