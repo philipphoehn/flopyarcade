@@ -25,6 +25,7 @@
 - [Configuration](#configuration)
 - [Benchmarked Environments](#benchmarked-environments)
 - [Benchmarks](#benchmarks)
+- [Surrogates](#surrogates)
 - [3D Visualization](#3d-visualization)
 - [Standalone Executables](#standalone-executables)
 - [Testing](#testing)
@@ -61,6 +62,7 @@ See the [preprint](preprint_FloPyArcade.pdf) for the full technical description.
 - **Docker support** — containerized deployment with bundled MODFLOW binaries
 - **BMI / MODFLOW 6 compliance** — memory-based data exchange (replacing disk I/O)
 - **Benchmark suite** — human vs. random vs. trained-network score comparisons
+- **Green's-function surrogates** — exact head-field prediction in <4 ms via pre-computed linear superposition tables (11–127× speedup over MODFLOW+MODPATH), available as `flopyarcade[surrogates]`
 
 ---
 
@@ -322,6 +324,73 @@ tensorboard --logdir /path/to/ray/logs
 | 3s-d | 2s-d | 1s-d |
 |------|------|------|
 | [▶ Watch](https://www.youtube.com/watch?v=LpQ8vY6zn78) | [▶ Watch](https://www.youtube.com/watch?v=VOg-d8rdQH0) | [▶ Watch](https://www.youtube.com/watch?v=eJ0YwvzvvXc) |
+
+---
+
+## Surrogates
+
+> **Skip the solver.** Predict head fields and particle trajectories in <4 ms using pre-computed Green's-function tables — no MODFLOW binary required at inference time.
+
+The `flopyarcade[surrogates]` extra provides an **exact linear-superposition surrogate** for all 20 FloPyArcade environment types (1s-d through 6r-c). For steady-state, homogeneous aquifers the governing PDE is linear, so the head field is:
+
+<latex>h(\mathbf{p}) = h_{\text{base}}(\mathbf{p}) + \sum_{k=1}^{N} Q_k \, G(\mathbf{p} \mid \mathbf{p}_k)</latex>
+
+The Green's table <latex>G</latex> is pre-computed offline (2500 MODFLOW solves, ~80 s per env) and stored as a compressed `.npz`. At runtime, prediction is a simple bilinear interpolation + linear combination: **<4 ms, zero training, no ML framework**.
+
+### Install
+
+```bash
+pip install flopyarcade[surrogates]
+```
+
+### Quick start
+
+```python
+from flopyarcade import FloPyEnv
+from flopyarcade.surrogates import GreensSurrogate, SurrogateBoost
+
+# Standard env (MODFLOW + MODPATH, ~44 ms/step)
+env = FloPyEnv(ENVTYPE='4s-c', nRow=100, nCol=100)
+
+# Surrogate env (Green's table + RK4 Darcy, ~3 ms/step, 11–15× faster)
+surr = GreensSurrogate.from_env('4s-c', nrow=100, ncol=100)
+head = surr.predict_from_env(env)  # (100, 100) head field, <3 ms
+
+# Hybrid boost: 9 fast surrogate steps + 1 real MODFLOW step
+boost = SurrogateBoost(env, fast_steps=9)
+obs, rew, done, trunc, info = boost.reset(seed=42)
+obs, rew, done, trunc, info = boost.step('up')
+```
+
+### Build custom tables
+
+```bash
+# Single environment
+python -m flopyarcade.surrogates.greens_build --envtype 6r-c --ngrid 50
+
+# All 20 environments (~11 min, 113 MB output)
+python -m flopyarcade.surrogates.greens_build --all --ngrid 50
+```
+
+### Accuracy & speed
+
+| Env type | Surrogate head RMSE | Speedup | Table size |
+|----------|---------------------|---------|------------|
+| 1s-d – 3r-c (no helper wells) | 0.0 m (exact) | 127× | 32 KB |
+| 4s-c / 4r-c / 5s-c / 5r-c | 0.01–0.12 m | 11–15× | 14 MB |
+| 6s-c / 6r-c | 0.12 m | 11–15× | 14 MB |
+
+**Total package data:** 113 MB (all 20 envs, float32 compressed)
+
+### Module layout
+
+| Module | Purpose |
+|--------|---------|
+| `flopyarcade.surrogates.greens_predict` | `GreensSurrogate` (load + predict) and `rk4_darcy_step` (particle advection) |
+| `flopyarcade.surrogates.greens_lookup` | `GreensLookupTable` for discrete-state envs (exact dict lookup) |
+| `flopyarcade.surrogates.greens_build` | CLI to build `.npz` tables from MODFLOW |
+| `flopyarcade.surrogates.surrogate_boost` | `SurrogateBoost` (hybrid fast/real step wrapper) |
+| `flopyarcade.surrogates/data/` | Pre-built `.npz` tables (20 files, 113 MB) |
 
 ---
 
