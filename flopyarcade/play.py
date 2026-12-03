@@ -107,7 +107,7 @@ def main(
     parser.add_argument('--pathmp6', default=None, type=str,
         help='string defining local path to MODPATH 6 executable')
     parser.add_argument('--surrogatesimulator', default=None,
-        help='currently unavailable')
+        help='surrogate backend: none, greens (future: mlp, rom)')
     parser.add_argument('--ngames', default=100, type=int,
         help='integer defining number of games played in a row')
     parser.add_argument('--nagentsteps', default=200, type=int,
@@ -172,7 +172,7 @@ def main(
         NAGENTSTEPS=gameSettings['NAGENTSTEPS'],
         PATHMF2005=envSettings['PATHMF2005'],
         PATHMP6=envSettings['PATHMP6'],
-        surrogateSimulator=None,
+        surrogateSimulator=args.surrogatesimulator,
         flagSavePlot=envSettings['SAVEPLOT'],
         flagManualControl=envSettings['MANUALCONTROL'],
         flagRender=envSettings['RENDER'],
