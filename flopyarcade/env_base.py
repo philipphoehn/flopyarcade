@@ -165,7 +165,8 @@ class EnvBaseMixin:
                  initWithSolution=True,
                  PATHMF6DLL=None,
                  solver_backend='mf2005',
-                 env_config=None):
+                 env_config=None,
+                 surrogate='none'):
         """Initialize the FloPyEnv environment and configuration.
 
         Args:
@@ -188,6 +189,12 @@ class EnvBaseMixin:
             initWithSolution (bool): Whether to initialize with solution. Defaults to True.
             PATHMF6DLL (str, optional): Path to MODFLOW 6 DLL. Defaults to None.
             env_config (dict, optional): Additional environment configuration overrides.
+            surrogate (str): Surrogate backend for accelerated simulation.
+                Options: 'none' (standard MODFLOW+MODPATH, default),
+                'greens' (Green function table lookup + RK4 Darcy advection).
+                Future: 'mlp', 'rom', etc.
+                Requires flopyarcade[surrogates] and a pre-built .npz table
+                when not 'none'.
 
         """
 
@@ -195,6 +202,12 @@ class EnvBaseMixin:
         self._setup_workspace()
         self._init_env_vars(self.env_config.get('_seed', None))
         self._init_env_specific()
+
+        # Surrogate setup (optional)
+        self.surrogate = surrogate
+        self._surrogate_instance = None
+        if surrogate != 'none':
+            self._init_surrogate()
 
         if self.initWithSolution:
             self.step(action='keep')
@@ -1062,14 +1075,89 @@ class EnvBaseMixin:
         self.updateWellRate()
         self.updateWell()
 
+
+    def _init_surrogate(self):
+        """Initialize the Green's-function surrogate for this environment.
+
+        Loads the pre-built .npz table and creates a GreensSurrogate instance.
+        Raises ImportError if flopyarcade[surrogates] is not installed, or
+        FileNotFoundError if no table exists for this env type.
+        """
+        try:
+            from flopyarcade.surrogates import GreensSurrogate
+        except ImportError as e:
+            raise ImportError(
+                'flopyarcade[surrogates] is required for use_surrogate=True. '
+                'Install with: pip install flopyarcade[surrogates]'
+            ) from e
+
+        if self.surrogate == 'greens':
+            self._surrogate_instance = GreensSurrogate.from_env(
+                self.ENVTYPE, nrow=self.nRow, ncol=self.nCol
+            )
+        else:
+            raise ValueError(f"Unknown surrogate backend: {self.surrogate!r}. "
+                           f"Available: 'greens'")
+        # Store porosity for RK4 (MODPATH uses 0.2)
+        self._surrogate_porosity = 0.2
+        # Store cell dimensions
+        self._surrogate_cell_r = self.extentY / self.nRow if hasattr(self, 'extentY') else 1.0
+        self._surrogate_cell_c = self.extentX / self.nCol if hasattr(self, 'extentX') else 1.0
+        self._surrogate_K = self._surrogate_instance.K
+
     def _step_run_simulation(self):
         """Pipeline stage 2: run groundwater flow + particle tracking."""
-        if self.env_config.get('solver_backend', 'mf2005') == 'mf6_prt':
+        if getattr(self, 'surrogate', 'none') != 'none' and self._surrogate_instance is not None:
+            self._step_run_surrogate()
+        elif self.env_config.get('solver_backend', 'mf2005') == 'mf6_prt':
             self._step_run_simulation_mf6prt()
         else:
             self.runMODFLOW()
             self.runMODPATH()
             self.evaluateParticleTracking()
+
+
+    def _step_run_surrogate(self):
+        """Surrogate step: predict head via Green's table + RK4 particle advection.
+
+        Replaces runMODFLOW + runMODPATH + evaluateParticleTracking with:
+          1. GreensSurrogate.predict_from_env(self) -> head field (<4 ms)
+          2. rk4_darcy_step -> particle position (<1 ms)
+        """
+        from flopyarcade.surrogates import rk4_darcy_step
+
+        # 1. Predict head field
+        head = self._surrogate_instance.predict_from_env(self)
+        self.head = head
+        if hasattr(self, 'mf') and self.mf is not None and hasattr(self.mf, 'head'):
+            try:
+                self.mf.head.array = head
+            except Exception:
+                pass
+
+        # 2. Advance particle via RK4 Darcy
+        px = self.particleCoords[0] if len(self.particleCoords) >= 2 else 50.0
+        py = self.particleCoords[1] if len(self.particleCoords) >= 2 else 50.0
+
+        # Transform: env uses mirrored X (same as MODPATH _transform_particle_coords)
+        px_mirror = self.extentX - px if hasattr(self, 'extentX') else px
+
+        new_px, new_py = rk4_darcy_step(
+            head=head, px=px_mirror, py=py,
+            K=self._surrogate_K, porosity=self._surrogate_porosity,
+            cell_r=self._surrogate_cell_r, cell_c=self._surrogate_cell_c,
+            nrow=self.nRow, ncol=self.nCol, dt=1.0, n_substeps=8,
+        )
+
+        # Transform back
+        new_px = self.extentX - new_px if hasattr(self, 'extentX') else new_px
+        self.particleCoords = [new_px, new_py, 0.0]
+
+        # Append trajectory (same format as MODPATH)
+        if hasattr(self, 'trajectories'):
+            self.trajectories['x'].append([new_px])
+            self.trajectories['y'].append([new_py])
+            self.trajectories['z'].append([0.0])
 
     def _step_evaluate_reward(self):
         """Pipeline stage 3: calculate reward."""
