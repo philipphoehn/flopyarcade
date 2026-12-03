@@ -1596,6 +1596,7 @@ class TestRunDQN:
         env.actionType = 'discrete'
         env.MODELNAME = 'test'
         a.gameReward = 0.0
+        a.dqnGameCounter = 0
         with patch('flopyarcade.agent.tqdm', side_effect=lambda x, **kw: x), \
              patch.object(a, '_play_one_game'), \
              patch.object(a, '_crossvalidate_and_save'), \
