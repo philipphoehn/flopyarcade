@@ -56,6 +56,9 @@ solvers = [
 	"tensorflow >= 2.16.0",
 	"ipython >= 7.34.0",
 ]
+surrogates = [
+	"scipy >= 1.11.0",
+]
 ray = [
 	"ray[all] >= 2.43.0",
 	"ray[tune] >= 2.43.0",

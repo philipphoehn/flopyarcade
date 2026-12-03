@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # exclude flopyarcade/examples/*.gif
 # exclude flopyarcade/examples/*.png
 # exclude flopyarcade/examples/environments
@@ -14,3 +15,6 @@ include flopyarcade/simulators/simulators_linux.zip
 include flopyarcade/simulators/simulators_mac.zip
 include flopyarcade/simulators/simulators_win32.zip
 include flopyarcade/simulators/simulators_win64.zipinclude flopyarcade/tests/golden_outputs.json
+=======
+recursive-include flopyarcade/surrogates/data *.npz
+>>>>>>> feat/surrogates
