@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # -*- coding: utf-8 -*-
-"""Tests for use_surrogate integration in FloPyEnv."""
+"""Tests for surrogate integration in FloPyEnv."""
 
 from flopyarcade.env_base import EnvBaseMixin
 import pytest
@@ -9,35 +9,35 @@ from unittest.mock import MagicMock, patch, PropertyMock
 
 
 class TestUseSurrogateParam:
-    """Verify the use_surrogate argument is accepted and stored."""
+    """Verify the surrogate argument is accepted and stored."""
 
     def test_default_is_false(self):
-        """use_surrogate defaults to False."""
+        """surrogate defaults to 'none'."""
         import inspect
         from flopyarcade.env_base import EnvBaseMixin
         sig = inspect.signature(EnvBaseMixin.__init__)
-        assert 'use_surrogate' in sig.parameters
-        assert sig.parameters['use_surrogate'].default is False
+        assert 'surrogate' in sig.parameters
+        assert sig.parameters['surrogate'].default == 'none'
 
     def test_param_accepts_true(self):
-        """Passing use_surrogate=True does not raise TypeError."""
+        """Passing surrogate=True does not raise TypeError."""
         from flopyarcade.env_base import EnvBaseMixin
         env = object.__new__(EnvBaseMixin)
         env.ENVTYPE = '1s-d'
         env.nRow = 10
         env.nCol = 10
         env.nLay = 1
-        env.use_surrogate = True
-        env._greens_surrogate = None
-        assert env.use_surrogate is True
+        env.surrogate = 'greens'
+        env._surrogate_instance = None
+        assert env.surrogate == 'greens'
 
     def test_param_accepts_false(self):
-        """Passing use_surrogate=False does not raise TypeError."""
+        """Passing surrogate=False does not raise TypeError."""
         from flopyarcade.env_base import EnvBaseMixin
         env = object.__new__(EnvBaseMixin)
-        env.use_surrogate = False
-        env._greens_surrogate = None
-        assert env.use_surrogate is False
+        env.surrogate = 'none'
+        env._surrogate_instance = None
+        assert env.surrogate == 'none'
 
 
 class TestInitSurrogate:
@@ -50,8 +50,8 @@ class TestInitSurrogate:
         env.ENVTYPE = '1s-d'
         env.nRow = 10
         env.nCol = 10
-        env.use_surrogate = True
-        env._greens_surrogate = None
+        env.surrogate = 'greens'
+        env._surrogate_instance = None
 
         with patch.dict('sys.modules', {'flopyarcade.surrogates': None}):
             with pytest.raises((ImportError, ModuleNotFoundError)):
@@ -64,8 +64,8 @@ class TestInitSurrogate:
         env.ENVTYPE = '4s-c'
         env.nRow = 100
         env.nCol = 100
-        env.use_surrogate = True
-        env._greens_surrogate = None
+        env.surrogate = 'greens'
+        env._surrogate_instance = None
         env.extentX = 100.0
         env.extentY = 100.0
 
@@ -88,7 +88,7 @@ class TestStepRunSurrogate:
         env.nRow = 10
         env.nCol = 10
         env.nLay = 1
-        env.use_surrogate = True
+        env.surrogate = 'greens'
         env.extentX = 10.0
         env.extentY = 10.0
         env._surrogate_porosity = 0.2
@@ -101,7 +101,7 @@ class TestStepRunSurrogate:
 
         mock_surr = MagicMock()
         mock_surr.predict_from_env.return_value = np.ones((10, 10))
-        env._greens_surrogate = mock_surr
+        env._surrogate_instance = mock_surr
         return env, mock_surr
 
     def test_predicts_head(self):
@@ -140,14 +140,14 @@ class TestStepRunSurrogate:
 
 
 class TestStepBranching:
-    """Verify _step_run_simulation branches correctly on use_surrogate."""
+    """Verify _step_run_simulation branches correctly on surrogate."""
 
     def test_surrogate_path_taken(self):
-        """When use_surrogate=True, surrogate path is used."""
+        """When surrogate=True, surrogate path is used."""
         from flopyarcade.env_base import EnvBaseMixin
         env = object.__new__(EnvBaseMixin)
-        env.use_surrogate = True
-        env._greens_surrogate = MagicMock()
+        env.surrogate = 'greens'
+        env._surrogate_instance = MagicMock()
         env.env_config = {}
         env.ENVTYPE = '1s-d'
         env.nRow = 10
@@ -161,18 +161,18 @@ class TestStepBranching:
         env.particleCoords = [5.0, 5.0, 0.0]
         env.trajectories = {'x': [], 'y': [], 'z': []}
         env.mf = None
-        env._greens_surrogate.predict_from_env.return_value = np.ones((10, 10))
+        env._surrogate_instance.predict_from_env.return_value = np.ones((10, 10))
 
         with patch.object(env, '_step_run_surrogate') as mock_surr_step:
             EnvBaseMixin._step_run_simulation(env)
             mock_surr_step.assert_called_once()
 
     def test_non_surrogate_path_when_false(self):
-        """When use_surrogate=False, MODFLOW path is used."""
+        """When surrogate=False, MODFLOW path is used."""
         from flopyarcade.env_base import EnvBaseMixin
         env = object.__new__(EnvBaseMixin)
-        env.use_surrogate = False
-        env._greens_surrogate = None
+        env.surrogate = 'none'
+        env._surrogate_instance = None
         env.env_config = {'solver_backend': 'mf2005'}
         env.ENVTYPE = '1s-d'
         # Set mock methods directly (they come from other mixins)
@@ -188,8 +188,8 @@ class TestStepBranching:
         """When _greens_surrogate is None, falls through to MODFLOW."""
         from flopyarcade.env_base import EnvBaseMixin
         env = object.__new__(EnvBaseMixin)
-        env.use_surrogate = True
-        env._greens_surrogate = None
+        env.surrogate = 'greens'
+        env._surrogate_instance = None
         env.env_config = {'solver_backend': 'mf2005'}
         env.ENVTYPE = '1s-d'
         env.runMODFLOW = MagicMock()
