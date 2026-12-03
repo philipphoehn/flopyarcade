@@ -9,4 +9,4 @@ flopyarcade/temp/
 flopyarcade/www/
 .git/
 .coverage
-coverage.xml
+coverage.xmldqn_checkpoint/
