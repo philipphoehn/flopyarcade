@@ -32,6 +32,33 @@ from scipy.interpolate import RegularGridInterpolator
 _DATA_DIR = Path(__file__).parent / "data"
 
 
+_GITHUB_RAW = 'https://raw.githubusercontent.com/philipphoehn/flopyarcade/master/flopyarcade/surrogates/data'
+
+
+def _download_table(candidate: Path) -> Path:
+    """Download a .npz table from GitHub if not present locally."""
+    import urllib.request
+    import urllib.error
+    url = f"{_GITHUB_RAW}/{candidate.name}"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    tmp = candidate.with_suffix('.npz.part')
+    try:
+        print(f"[surrogates] Downloading {candidate.name} from GitHub...")
+        urllib.request.urlretrieve(url, tmp)
+        tmp.rename(candidate)
+        print(f"[surrogates] Saved to {candidate} ({candidate.stat().st_size / 1e6:.1f} MB)")
+    except (urllib.error.URLError, OSError) as e:
+        if tmp.exists():
+            tmp.unlink()
+        raise FileNotFoundError(
+            f"No local table and download failed: {e}\n"
+            f"URL was: {url}\n"
+            f"Build locally: python -m flopyarcade.surrogates.greens_build --envtype {envtype}\n"
+            f"Or place the file at: {candidate}"
+        ) from e
+    return candidate
+
+
 def _find_table(envtype: str, nrow: int, ncol: int) -> Path:
     """Locate the pre-built .npz table for a given env type and grid size."""
     candidate = _DATA_DIR / f"greens_{envtype.replace('-', '_')}_{nrow}x{ncol}.npz"
@@ -40,8 +67,15 @@ def _find_table(envtype: str, nrow: int, ncol: int) -> Path:
     candidate2 = _DATA_DIR / f"greens_{envtype.replace('-', '_')}.npz"
     if candidate2.exists():
         return candidate2
+    # Try auto-download from GitHub
+    for c in (candidate, candidate2):
+        try:
+            return _download_table(c)
+        except FileNotFoundError:
+            continue
     raise FileNotFoundError(
         f"No Green's table found for envtype='{envtype}', grid={nrow}x{ncol}. "
+        f"Auto-download from GitHub also failed.\n"
         f"Run `python -m flopyarcade.surrogates.greens_build --envtype {envtype} `"
         f"--nrow {nrow} --ncol {ncol} to build it, or place the .npz file at "
         f"{candidate}"

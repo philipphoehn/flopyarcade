@@ -1,7 +1,10 @@
-<<<<<<< HEAD
+# FloPyArcade MANIFEST.in
+# Exclude large assets from sdist
 # exclude flopyarcade/examples/*.gif
 # exclude flopyarcade/examples/*.png
 # exclude flopyarcade/examples/environments
+
+# Policy models
 include flopyarcade/examples/policymodels/1s-d/.is_checkpoint
 include flopyarcade/examples/policymodels/1s-d/1s-d
 include flopyarcade/examples/policymodels/1s-d/1s-d.tune_metadata
@@ -11,10 +14,15 @@ include flopyarcade/examples/policymodels/2s-d/2s-d.tune_metadata
 include flopyarcade/examples/policymodels/3s-d/.is_checkpoint
 include flopyarcade/examples/policymodels/3s-d/3s-d
 include flopyarcade/examples/policymodels/3s-d/3s-d.tune_metadata
+
+# Simulators
 include flopyarcade/simulators/simulators_linux.zip
 include flopyarcade/simulators/simulators_mac.zip
 include flopyarcade/simulators/simulators_win32.zip
-include flopyarcade/simulators/simulators_win64.zipinclude flopyarcade/tests/golden_outputs.json
-=======
-recursive-include flopyarcade/surrogates/data *.npz
->>>>>>> feat/surrogates
+include flopyarcade/simulators/simulators_win64.zip
+
+# Test fixtures
+include flopyarcade/tests/golden_outputs.json
+
+# Exclude surrogate data tables (downloaded on demand)
+prune flopyarcade/surrogates/data
