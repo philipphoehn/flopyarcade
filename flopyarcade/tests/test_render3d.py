@@ -150,7 +150,7 @@ class TestAnimation:
 
     def test_demo_small(self, tmp_path):
         out = str(tmp_path / "anim_test.gif")
-        result = play3d.run_demo(output_path=out, nsteps=5, nrow=8, ncol=8)
+        result = play3d.run_demo(output_path=out, nsteps=5, nrow=8, ncol=8, save=True)
         assert result == out
         assert os.path.exists(out)
         size = os.path.getsize(out)

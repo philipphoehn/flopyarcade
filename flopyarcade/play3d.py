@@ -128,7 +128,13 @@ def _render_frame(env, renderer, step_num, total_steps, plt):
 def run_demo(nsteps=30, nrow=40, ncol=40,
              save=False, output_path='animation_3d.mp4', fmt='mp4', fps=10):
     """Run 3D demo. Live onscreen by default; optional file export."""
-    from .render3d import Render3D
+    try:
+        from flopyarcade.render3d import Render3D
+    except (ImportError, ModuleNotFoundError):
+        try:
+            from .render3d import Render3D
+        except ImportError:
+            from render3d import Render3D
 
     live = not save
     plt = _setup_backend(live)
@@ -206,7 +212,13 @@ def run_demo(nsteps=30, nrow=40, ncol=40,
 def run_live(envtype='1s-d', save=False, output_path='frame3d.png',
              nsteps=50, fps=5):
     """Render a live MODFLOW environment in a single window (or save video)."""
-    from .render3d import Render3D
+    try:
+        from flopyarcade.render3d import Render3D
+    except (ImportError, ModuleNotFoundError):
+        try:
+            from .render3d import Render3D
+        except ImportError:
+            from render3d import Render3D
     from flopyarcade import FloPyEnv
 
     live = not save

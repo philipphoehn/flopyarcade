@@ -171,15 +171,22 @@ class TestPlay3D:
         env.rewardCurrent = 100
 
         self._mpl.pyplot.figure.return_value = MagicMock()
-        fig = self.play3d._render_frame(env, renderer, 1, 10)
+        fig = self.play3d._render_frame(env, renderer, 1, 10, self._mpl.pyplot)
         assert fig is not None
 
     def test_run_live(self):
-        out_path = '/tmp/test_live.png'
-        self._mocks['flopyarcade'].FloPyEnv.return_value = MagicMock()
-        self._render3d.render_environment_3d.return_value = out_path
-        result = self.play3d.run_live(output_path=out_path, envtype='1s-d')
-        assert result == out_path
+        mock_env = MagicMock()
+        mock_env.action_space.sample.return_value = 0
+        mock_env.step.return_value = (MagicMock(), 0.0, False, False, {})
+        mock_env.reset.return_value = MagicMock()
+        mock_env.rewardCurrent = 0.0
+        mock_env.observationsVectorNormalized = [0.0] * 4
+        self._mocks['flopyarcade'].FloPyEnv.return_value = mock_env
+        mock_renderer = MagicMock()
+        self._render3d.Render3D.return_value = mock_renderer
+        with patch.object(self.play3d, '_setup_backend', return_value=MagicMock()):
+            with patch('matplotlib.pyplot'):
+                self.play3d.run_live(output_path='/tmp/test_live.png', envtype='1s-d', nsteps=2)
         self._mocks['flopyarcade'].FloPyEnv.assert_called()
 
     def test_main_demo_mode(self):
