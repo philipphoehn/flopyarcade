@@ -803,9 +803,9 @@ class ActionsMixin:
         
         """
         action_list = self._parse_action_list(action)
-        for i in range(self.nHelperWells):
+        for i, act in enumerate(action_list):
             well_id = str(i + 1)
-            self._apply_helper_well_action(well_id, action_list[i])
+            self._apply_helper_well_action(well_id, act)
 
     def _parse_action_list(self, action):
         """Parse an action string into a list of individual well actions.
