@@ -36,13 +36,27 @@ class GreensLookupTable:
     def __init__(self, table_path: str | Path):
         self.table_path = Path(table_path)
         data = np.load(self.table_path, allow_pickle=True)
-        self.keys = data["keys"]
-        self.heads = data["heads"].astype(np.float32)
-        self.nrow = int(data.get("nrow", self.heads.shape[1]))
-        self.ncol = int(data.get("ncol", self.heads.shape[2]))
+        self.nrow = int(data.get("nrow", 100))
+        self.ncol = int(data.get("ncol", 100))
         self.K = float(data.get("K", 10.0))
         self.envtype = str(data.get("envtype", ""))
-        self._dict = {tuple(k): i for i, k in enumerate(self.keys)}
+
+        if "keys" in data and "heads" in data:
+            # Lookup-table format: enumerate states -> head fields
+            self.keys = data["keys"]
+            self.heads = data["heads"].astype(np.float32)
+            self._dict = {tuple(k): i for i, k in enumerate(self.keys)}
+            self._mode = "lookup"
+        elif "G" in data and "h_base" in data:
+            # Green's format with n_wells=0: just return h_base
+            self._dict = {}
+            self._h_base = data["h_base"].astype(np.float32)
+            self._mode = "base_only"
+        else:
+            raise ValueError(
+                f"Unrecognized .npz format in {table_path}. "
+                f"Expected keys+heads or G+h_base."
+            )
 
     @classmethod
     def from_env(
@@ -85,6 +99,8 @@ class GreensLookupTable:
 
     def predict(self, env) -> np.ndarray:
         """Look up the exact head field for the current env state."""
+        if self._mode == "base_only":
+            return self._h_base.astype(np.float64)
         key = self._state_key(env)
         if key not in self._dict:
             key2 = key[:2] if len(key) >= 2 else key
