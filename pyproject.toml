@@ -3,7 +3,7 @@ requires = ["setuptools >= 64", "wheel"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "flopyarcade"
-version = "0.7.29"
+version = "0.7.30"
 description="Simulated groundwater flow environments for reinforcement learning."
 readme = "README.md"
 urls = {Homepage = "https://github.com/philipphoehn/flopyarcade", Documentation = "https://flopyarcade.readthedocs.io"}
@@ -80,6 +80,12 @@ exclude = ["BRANCH_ANALYSIS*", "mac-build*", "tools*", "examples*", "docs*"]
 
 [tool.setuptools.package-data]
 "flopyarcade.tests" = ["golden_outputs.json"]
+
+[tool.setuptools.exclude-package-data]
+"flopyarcade.surrogates" = ["data/*.npz"]
+"flopyarcade.simulators" = ["*.zip", "win32/*", "win64/*"]
+"flopyarcade.examples" = ["policymodels/*", "policymodels/**"]
+
 
 [tool.pytest.ini_options]
 markers = [
