@@ -271,7 +271,28 @@ class FloPyArcade:
         """
         if env is not None:
             self.env = env
-        elif self.SURROGATESIMULATOR is None:
+        elif isinstance(self.SURROGATESIMULATOR, str):
+            # String-based surrogate (e.g. 'greens', future: 'mlp', 'rom')
+            self.env = FloPyEnv(
+                ENVTYPE=ENVTYPE, PATHMF2005=self.PATHMF2005,
+                PATHMP6=self.PATHMP6, _seed=seed, MODELNAME=self.MODELNAME,
+                ANIMATIONFOLDER=self.ANIMATIONFOLDER, flagSavePlot=self.SAVEPLOT,
+                flagManualControl=self.MANUALCONTROL, flagRender=self.RENDER,
+                NAGENTSTEPS=self.NAGENTSTEPS, nLay=self.nLay, nRow=self.nRow,
+                nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True,
+                surrogate=self.SURROGATESIMULATOR
+            )
+            self.env._blit_enabled = self.BLIT
+            self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES
+            self.env.SMOOTH_TRAJ_SUBDIV = self.SMOOTH_SUBDIV
+            self.env._action_bar_enabled = self.ACTION_BAR
+        elif self.SURROGATESIMULATOR is not None:
+            # Object-based surrogate (legacy FloPyEnvSurrogate)
+            self.env = FloPyEnvSurrogate(
+                self.SURROGATESIMULATOR, ENVTYPE, MODELNAME=self.MODELNAME,
+                _seed=seed, NAGENTSTEPS=self.NAGENTSTEPS
+            )
+        else:
             self.env = FloPyEnv(
                 ENVTYPE=ENVTYPE, PATHMF2005=self.PATHMF2005,
                 PATHMP6=self.PATHMP6, _seed=seed, MODELNAME=self.MODELNAME,
@@ -284,11 +305,6 @@ class FloPyArcade:
             self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES
             self.env.SMOOTH_TRAJ_SUBDIV = self.SMOOTH_SUBDIV
             self.env._action_bar_enabled = self.ACTION_BAR
-        else:
-            self.env = FloPyEnvSurrogate(
-                self.SURROGATESIMULATOR, ENVTYPE, MODELNAME=self.MODELNAME,
-                _seed=seed, NAGENTSTEPS=self.NAGENTSTEPS
-            )
 
     def _setup_game(self):
         """Prepare game variables and agent for a new episode.
