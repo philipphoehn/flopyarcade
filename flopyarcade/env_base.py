@@ -1129,7 +1129,7 @@ class EnvBaseMixin:
         # 1. Predict head field
         head = self._surrogate_instance.predict_from_env(self)
         self.head = head
-        self.heads = head
+        self.heads = head[np.newaxis, :, :]
         if hasattr(self, 'mf') and self.mf is not None and hasattr(self.mf, 'head'):
             try:
                 self.mf.head.array = head
