@@ -10,3 +10,8 @@ flopyarcade/www/
 .git/
 .coverage
 coverage.xmldqn_checkpoint/
+
+# Binary artifacts (download via `flopyarcade fetch-simulators` or `flopyarcade fetch-data`)
+flopyarcade/surrogates/data/*.npz
+flopyarcade/examples/policymodels/
+flopyarcade/dqn_checkpoint/
