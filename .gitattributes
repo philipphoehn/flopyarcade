@@ -1,0 +1,9 @@
+flopyarcade/simulators/**/*.so filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/**/*.dll filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/linux/mf* filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/linux/mp* filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/mac/mf* filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/mac/mp* filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/win32/*.exe filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/win64/*.exe filter=lfs diff=lfs merge=lfs -text
+flopyarcade/simulators/*.zip filter=lfs diff=lfs merge=lfs -text

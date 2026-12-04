@@ -49,6 +49,7 @@ classifiers = [
 
 
 [project.scripts]
+flopyarcade = 'flopyarcade.cli:_cli_main'
 flopyarcade-benchmark = 'flopyarcade.benchmark:_cli_main'
 
 [project.optional-dependencies]
