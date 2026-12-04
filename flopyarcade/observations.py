@@ -802,4 +802,28 @@ class ObservationsMixin:
 
         return data
 
+    def _append_list(self, base_list, key, observationsDict):
+        """Append items from observationsDict[key] to base_list if key exists.
 
+        Args:
+            self (object): The instance of the class.
+            base_list (list): List to append to.
+            key (str): Key to look for in observationsDict.
+            observationsDict (dict): Dictionary of observations.
+        
+        """
+        if key in observationsDict:
+            base_list.extend(observationsDict[key])
+
+    def _scale_data(self, data, key, scale_factor):
+        """Scale data[key] by scale_factor if key exists in data.
+
+        Args:
+            self (object): The instance of the class.
+            data (dict): Data dictionary.
+            key (str): Key to scale.
+            scale_factor (float): Factor to multiply.
+        
+        """
+        if key in data:
+            data[key] = data[key] * scale_factor
