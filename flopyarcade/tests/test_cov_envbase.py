@@ -9,6 +9,7 @@ import hashlib
 from unittest.mock import MagicMock, patch, PropertyMock, call
 from copy import deepcopy
 import pytest
+from flopyarcade.render import RenderMixin
 import numpy as np
 
 # ---------------------------------------------------------------------------
@@ -1086,7 +1087,7 @@ class TestMpsimAndFilter:
         env = make_env(periodLength=1.0)
         import pandas as pd
         data = pd.DataFrame({'time': [0.5, 1.0, 1.5]})
-        result = EnvBaseMixin._filterByTime(env, data)
+        result = RenderMixin._filterByTime(env, data)
         assert result[0] == True
         assert result[1] == True
         assert result[2] == False
@@ -1096,7 +1097,7 @@ class TestMpsimAndFilter:
         import pandas as pd
         data = pd.DataFrame({'time': [2.0, 3.0]})
         with pytest.raises(ValueError):
-            EnvBaseMixin._filterByTime(env, data)
+            RenderMixin._filterByTime(env, data)
 
 
 # ============================================================================
@@ -1109,7 +1110,7 @@ class TestAppendTrajectories:
         import pandas as pd
         data = pd.DataFrame({'x': [1, 2, 3], 'y': [4, 5, 6], 'z': [7, 8, 9]})
         valid = pd.Series([True, True, False])
-        EnvBaseMixin._appendTrajectories(env, data, valid)
+        RenderMixin._appendTrajectories(env, data, valid)
         assert len(env.trajectories['x']) == 1
 
 
@@ -1120,7 +1121,7 @@ class TestAppendTrajectories:
 class TestCircleCoords:
     def test_transform(self):
         env = make_env(extentY=100.0)
-        result = EnvBaseMixin._circle_coords(env, (50, 30))
+        result = RenderMixin._circle_coords(env, (50, 30))
         assert result == (50, 70)
 
 
@@ -1141,7 +1142,7 @@ class TestCalculateIndex:
 class TestDetectIPython:
     def test_detect(self):
         env = make_env()
-        EnvBaseMixin._detect_ipython(env)
+        RenderMixin._detect_ipython(env)
         assert hasattr(env, 'flagFromIPythonNotebook')
 
 
@@ -1153,17 +1154,17 @@ class TestPlotting:
     def test_setup_axes(self):
         env = make_env()
         env.fig = MagicMock()
-        EnvBaseMixin._setup_axes(env)
+        RenderMixin._setup_axes(env)
         env.fig.add_subplot.assert_called_once()
 
     def test_create_outline_circle(self):
         env = make_env()
-        circle = EnvBaseMixin._create_outline_circle(env, (5, 5), 10.0, 'red', 1, lw=2.0)
+        circle = RenderMixin._create_outline_circle(env, (5, 5), 10.0, 'red', 1, lw=2.0)
         assert circle is not None
 
     def test_create_filled_circle(self):
         env = make_env()
-        circle = EnvBaseMixin._create_filled_circle(env, (5, 5), 10.0, 'blue', 0.5, 1)
+        circle = RenderMixin._create_filled_circle(env, (5, 5), 10.0, 'blue', 0.5, 1)
         assert circle is not None
 
 
@@ -1181,7 +1182,7 @@ class TestHandleImage:
         env.plotArrays = []
         env._save_gif_if_needed = MagicMock()
         cb = MagicMock()
-        result = EnvBaseMixin._handle_image_array(env, cb)
+        result = RenderMixin._handle_image_array(env, cb)
         assert result is not None
         cb.remove.assert_called_once()
 
@@ -1189,7 +1190,7 @@ class TestHandleImage:
         env = make_env()
         env._display_plot = MagicMock()
         cb = MagicMock()
-        result = EnvBaseMixin._handle_display_or_return(env, cb, False, 120)
+        result = RenderMixin._handle_display_or_return(env, cb, False, 120)
         assert result is None
         env._display_plot.assert_called_once()
 
@@ -1200,8 +1201,9 @@ class TestHandleImage:
         env._get_plot_filepath = MagicMock(return_value='/tmp/plot.png')
         env.plotArrays = []
         env._save_gif_if_needed = MagicMock()
+        env._handle_image_array = MagicMock()
         cb = MagicMock()
-        result = EnvBaseMixin._handle_display_or_return(env, cb, True, 120)
+        result = RenderMixin._handle_display_or_return(env, cb, True, 120)
         assert result is not None
 
 
@@ -1214,7 +1216,7 @@ class TestHandleDisplayMode:
         env = make_env(MANUALCONTROL=True, RENDER=False)
         env.renderUserInterAction = MagicMock()
         env.renderClearAxes = MagicMock()
-        EnvBaseMixin._handle_display_mode(env)
+        RenderMixin._handle_display_mode(env)
         env.renderUserInterAction.assert_called_once()
 
     def test_render(self):
@@ -1222,7 +1224,7 @@ class TestHandleDisplayMode:
         env.fig = MagicMock()
         env.renderFPS = MagicMock()
         env.renderClearAxes = MagicMock()
-        EnvBaseMixin._handle_display_mode(env)
+        RenderMixin._handle_display_mode(env)
         env.renderFPS.assert_called_once()
 
     def test_render_blit(self):
@@ -1230,7 +1232,7 @@ class TestHandleDisplayMode:
         env.render_blit_frame = MagicMock()
         env.renderFPS = MagicMock()
         env.renderClearAxes = MagicMock()
-        EnvBaseMixin._handle_display_mode(env)
+        RenderMixin._handle_display_mode(env)
         env.render_blit_frame.assert_called_once()
 
 
@@ -1284,7 +1286,7 @@ class TestLoadHeadFile:
     def test_load_head_file_missing(self):
         env = make_env(model_ws='/nonexistent', MODELNAME='Test')
         with patch.object(_mod.bf, 'HeadFile', side_effect=Exception('not found')):
-            result = EnvBaseMixin._load_head_file(env)
+            result = RenderMixin._load_head_file(env)
         assert result is None
 
 
@@ -1357,7 +1359,7 @@ class TestUpdateTitle:
     def test_update_title(self):
         env = make_env(timeStep=5, rewardCurrent=12.34)
         env.ax = MagicMock()
-        EnvBaseMixin._update_title(env)
+        RenderMixin._update_title(env)
         env.ax.cla.assert_called_once()
         env.ax.set_title.assert_called_once()
 
@@ -1477,7 +1479,7 @@ class TestMpsimFile:
 class TestGenerateCircleCoords:
     def test_generate(self):
         env = make_env()
-        x, y = EnvBaseMixin._generate_circle_coords(env, 10.0, 100)
+        x, y = RenderMixin._generate_circle_coords(env, 10.0, 100)
         assert len(x) == 100
         assert len(y) == 100
 
@@ -1489,12 +1491,12 @@ class TestGenerateCircleCoords:
 class TestGetGameResult:
     def test_success(self):
         env = make_env(success=True)
-        result = EnvBaseMixin._get_game_result(env)
+        result = RenderMixin._get_game_result(env)
         assert result == 'Success'
 
     def test_failure(self):
         env = make_env(success=False)
-        result = EnvBaseMixin._get_game_result(env)
+        result = RenderMixin._get_game_result(env)
         assert result == 'Failure'
 
 
@@ -1505,7 +1507,7 @@ class TestGetGameResult:
 class TestFormatTime:
     def test_format(self):
         env = make_env(current_time=123.456)
-        result = EnvBaseMixin.format_time(env)
+        result = RenderMixin.format_time(env)
         assert isinstance(result, str)
 
 
@@ -1516,7 +1518,7 @@ class TestFormatTime:
 class TestCountTrajectoryPoints:
     def test_count(self):
         env = make_env(trajectories={'x': [np.array([1, 2])], 'y': [np.array([3, 4])], 'z': []})
-        total, lengths = EnvBaseMixin._count_trajectory_points(env)
+        total, lengths = RenderMixin._count_trajectory_points(env)
         assert total == 2
         assert lengths == [2]
 
@@ -1528,7 +1530,7 @@ class TestCountTrajectoryPoints:
 class TestGenerateFadeColors:
     def test_generate(self):
         env = make_env()
-        colors = EnvBaseMixin._generate_fade_colors(env, 5)
+        colors = RenderMixin._generate_fade_colors(env, 5)
         assert len(colors) == 5
 
 
@@ -1543,7 +1545,7 @@ class TestFigToArray:
         fig.canvas.get_width_height.return_value = (10, 20)
         fig.canvas.tostring_argb.return_value = b'\x00' * 800
         with patch.object(_mod, 'frombuffer', side_effect=lambda buf, dtype: np.zeros(800, dtype=np.uint8)):
-            result = EnvBaseMixin.figToArray(env, fig)
+            result = RenderMixin.figToArray(env, fig)
 
 
 # ============================================================================
@@ -1554,7 +1556,7 @@ class TestClearAxis:
     def test_clear_axis(self):
         env = make_env()
         axis = MagicMock()
-        EnvBaseMixin.clear_axis(env, axis)
+        RenderMixin.clear_axis(env, axis)
         axis.clear.assert_called_once()
 
 
@@ -1565,9 +1567,12 @@ class TestClearAxis:
 class TestTextSpanAcrossAxis:
     def test_text_span(self):
         env = make_env()
+        env._decrease_font_until_fit = MagicMock(return_value=10.0)
+        env._increase_font_until_fit = MagicMock(return_value=10.0)
+        env._fits_within_bounds = MagicMock(return_value=True)
         fig = MagicMock()
         ax = MagicMock()
-        result = EnvBaseMixin.textSpanAcrossAxis(env, 'Hello', 100, 50, fig, ax)
+        result = RenderMixin.textSpanAcrossAxis(env, 'Hello', 100, 50, fig, ax)
 
 
 # ============================================================================
@@ -1580,14 +1585,14 @@ class TestFitsWithinBounds:
         bbox = MagicMock()
         bbox.width = 10.0
         bbox.height = 5.0
-        assert EnvBaseMixin._fits_within_bounds(env, bbox, 100, 50, 1.0) is True
+        assert RenderMixin._fits_within_bounds(env, bbox, 100, 50, 1.0) is True
 
     def test_does_not_fit(self):
         env = make_env()
         bbox = MagicMock()
         bbox.width = 200.0
         bbox.height = 100.0
-        assert EnvBaseMixin._fits_within_bounds(env, bbox, 100, 50, 1.0) is False
+        assert RenderMixin._fits_within_bounds(env, bbox, 100, 50, 1.0) is False
 
 
 # ============================================================================
@@ -1606,7 +1611,7 @@ class TestFontFit:
         bbox.height = 10.0
         text.get_window_extent.return_value.transformed.return_value = bbox
         env._fits_within_bounds = lambda b, w, h, r: True
-        result = EnvBaseMixin._decrease_font_until_fit(env, text, 100, 50, fig, ax, 1.0)
+        result = RenderMixin._decrease_font_until_fit(env, text, 100, 50, fig, ax, 1.0)
 
     def test_increase_font(self):
         env = make_env()
@@ -1619,7 +1624,7 @@ class TestFontFit:
         bbox.width = 200.0
         bbox.height = 100.0
         text.get_window_extent.return_value.transformed.return_value = bbox
-        result = EnvBaseMixin._increase_font_until_fit(env, text, 100, 50, fig, ax, 1.0)
+        result = RenderMixin._increase_font_until_fit(env, text, 100, 50, fig, ax, 1.0)
 
 
 # ============================================================================
@@ -1633,7 +1638,7 @@ class TestAddCurvedText:
         x = np.array([0.0, 1.0, 2.0])
         y = np.array([0.0, 1.0, 2.0])
         with patch.object(_mod, 'mtext') as mock_mtext:
-            result = EnvBaseMixin._add_curved_text(env, x, y, 'test', 'center', ax, '\n', 12, 'red')
+            result = RenderMixin._add_curved_text(env, x, y, 'test', 'center', ax, '\n', 12, 'red')
 
 
 # ============================================================================
