@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 from itertools import product
 
 from flopyarcade.env_base import EnvBaseMixin
+from flopyarcade.render import RenderMixin
 from flopyarcade.actions import ActionsMixin
 from flopyarcade.observations import ObservationsMixin
 
@@ -440,16 +441,16 @@ class TestLoadHeadFile:
     def test_load_heads_success(self):
         env = make_env_base(model_ws='/tmp/ws', MODELNAME='TestModel')
         mock_heads = MagicMock()
-        with patch('flopyarcade.env_base.bf') as mock_bf:
+        with patch('flopyarcade.render.bf') as mock_bf:
             mock_bf.HeadFile.return_value = mock_heads
-            result = EnvBaseMixin._load_head_file(env)
+            result = RenderMixin._load_head_file(env)
             assert result is mock_heads
 
     def test_load_heads_failure(self):
         env = make_env_base(model_ws='/tmp/ws', MODELNAME='TestModel')
-        with patch('flopyarcade.env_base.bf') as mock_bf:
+        with patch('flopyarcade.render.bf') as mock_bf:
             mock_bf.HeadFile.side_effect = Exception("not found")
-            result = EnvBaseMixin._load_head_file(env)
+            result = RenderMixin._load_head_file(env)
             assert result is None
 
 
