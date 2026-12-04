@@ -111,21 +111,8 @@ from pathos import helpers as pathosHelpers
 from pathos.multiprocessing import Pool as Pool
 from pathos.pools import _ThreadPool as ThreadPool
 from pickle import dump, load
-from tensorflow.keras.initializers import glorot_uniform, glorot_normal, random_uniform, random_normal
-from tensorflow.keras.layers import Activation, BatchNormalization, Conv2D, Dense
-from tensorflow.keras.layers import Dropout, Flatten, MaxPooling2D
-from tensorflow.keras.models import clone_model, load_model, model_from_json
-from tensorflow.keras.models import save_model
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.optimizers import Adam
-from tensorflow.keras.random import SeedGenerator
 from random import sample as randomSample, seed as randomSeed
 from random import shuffle
-from tensorflow.compat.v1 import ConfigProto, set_random_seed
-from tensorflow.compat.v1 import Session as TFSession
-from tensorflow.keras import backend as K
-# from tensorflow.compat.v1.keras import backend as K
-from tensorflow.keras.models import load_model as TFload_model
 from tqdm import tqdm
 from uuid import uuid4
 
