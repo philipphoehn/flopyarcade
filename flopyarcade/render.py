@@ -1645,3 +1645,864 @@ class RenderMixin:
             print('Module pygifsicle not properly installed. '
                   'Returning uncompressed animation.')
 
+    def _update_title(self):
+        """Set the plot title with current step and reward.
+
+        Args:
+            self (object): The instance of the class containing plot attributes.
+
+        """
+        self.ax.cla()
+        self.ax.set_title(
+            f'step {self.timeStep}, reward {self.rewardCurrent:.2f}'
+        )
+
+    def _load_head_file(self):
+        """Load the head file (.hds); silently ignore if loading fails.
+
+        Returns:
+            bf.HeadFile or None: HeadFile object if loaded successfully, else None.
+        
+        """
+        try:
+            fname = join(self.model_ws, f'{self.MODELNAME}.hds')
+            heads = bf.HeadFile(fname)
+            return heads
+        except Exception:
+            return None
+
+    def _handle_image_array(self, cb, dpi=120):
+        """Convert figure to image array and handle saving if needed.
+
+        Args:
+            self (object): The instance containing figure and plot settings.
+            cb: The colorbar instance to remove after processing.
+            dpi (int, optional): Resolution for saving images. Defaults to 120.
+
+        Returns:
+            numpy.ndarray: The RGB image array of the figure.
+        
+        """
+        imarray = self.fig_to_rgb_array(self.fig)
+
+        self._ensure_plot_dirs()
+        plotfile = self._get_plot_filepath()
+        self.plotArrays.append(imarray)
+
+        if self.SAVEPLOT:
+            imsave(plotfile, imarray, dpi=dpi)
+            self._save_gif_if_needed()
+
+        cb.remove()
+        return imarray
+
+    def _handle_display_or_return(self, cb, return_figure, dpi):
+        """Show plot or return RGB array, handle saving if needed.
+
+        Args:
+            self (object): The instance controlling plot display and saving.
+            cb: The colorbar instance to remove after processing.
+            return_figure (bool): If True, return the RGB array instead of showing.
+            dpi (int): Resolution for saving images.
+
+        Returns:
+            numpy.ndarray or None: RGB array if return_figure is True, else None.
+        
+        """
+        if not return_figure:
+            self._display_plot(cb)
+            return None  # Explicitly return None for clarity
+        else:
+            return self._handle_image_array(cb, dpi)
+
+    def _handle_display_mode(self):
+        """Handle rendering when return_figure is False.
+
+        Args:
+            self (object): The instance managing interactive and display rendering.
+        
+        """
+        if self.MANUALCONTROL:
+            self.renderUserInterAction()
+        elif self.RENDER:
+            if self._blit_enabled:
+                self.render_blit_frame()
+            else:
+                self.fig.canvas.draw()
+            # B1: smooth particle transition between steps
+            if getattr(self, 'SMOOTH_TRAJ_FRAMES', 1) > 1:
+                self.render_particle_transition(
+                    n_frames=self.SMOOTH_TRAJ_FRAMES,
+                    pause_sec=0.03
+                )
+            self.renderFPS()
+            show(block=False)
+            pause(self.MANUALCONTROLTIME)
+        self.renderClearAxes()
+
+    def _detect_ipython(self):
+        """Detect if running inside an IPython notebook environment.
+        
+        Args:
+            self (object): The instance where the flag will be set.
+        
+        """
+        self.flagFromIPythonNotebook = 'ipykernel' in modules
+
+    def _setup_axes(self):
+        """Set up the main axes and twin axes for the figure.
+
+        Args:
+            self (object): The instance containing the figure to set up axes on.
+        
+        """
+        self.ax = self.fig.add_subplot(1, 1, 1, aspect='equal', adjustable='box')
+        self.ax3 = self.ax.twinx()
+        self.ax2 = self.ax3.twiny()
+
+    def _circle_coords(self, coords):
+        """Convert input coordinates to plot coordinates.
+
+        Args:
+            self (object): The instance containing extentY for coordinate transformation.
+            coords (tuple): Original (x, y) coordinates.
+
+        Returns:
+            tuple: Transformed (x, y) coordinates for plotting.
+        
+        """
+        x, y = coords[0], self.extentY - coords[1]
+        return x, y
+
+    def _create_outline_circle(self, center, radius, color, zorder, lw=1.0):
+        """Create an outline circle patch.
+
+        Args:
+            self (object): The instance creating the circle patch.
+            center (tuple): Coordinates of the circle center.
+            radius (float): Radius of the circle.
+            color: Color of the circle outline.
+            zorder (int): Drawing order.
+            lw (float): Line width, scaled by pumping rate.
+
+        Returns:
+            matplotlib.patches.Circle: A Circle patch object.
+        
+        """
+        return Circle(
+            center,
+            radius,
+            edgecolor=color,
+            facecolor='none',
+            fill=False,
+            zorder=zorder,
+            alpha=1.0,
+            lw=lw
+        )
+
+    def _create_filled_circle(self, center, radius, color, alpha, zorder):
+        """Create a filled circle patch with transparency.
+
+        Args:
+            self (object): The instance creating the circle patch.
+            center (tuple): Coordinates of the circle center.
+            radius (float): Radius of the circle.
+            color: Fill color of the circle.
+            alpha (float): Transparency level of the fill.
+            zorder (int): Drawing order.
+
+        Returns:
+            matplotlib.patches.Circle: A filled Circle patch object.
+        
+        """
+        return Circle(
+            center,
+            radius,
+            edgecolor='none',
+            facecolor=color,
+            fill=True,
+            zorder=zorder,
+            alpha=alpha
+        )
+
+    def _generate_circle_coords(self, radius, num_points=500):
+        """Generate x, y coordinates of a circle with given radius.
+
+        Args:
+            self (object): The instance calling this method.
+            radius (float): Radius of the circle.
+            num_points (int, optional): Number of points to generate. Defaults to 500.
+
+        Returns:
+            tuple: Arrays of x and y coordinates representing the circle.
+        
+        """
+        theta = np.linspace(0, 2 * np.pi, num_points)
+        x = -radius * np.cos(theta)
+        y = radius * np.sin(theta)
+        return x, y
+
+    def _add_curved_text(self, x, y, text, va, axes, delimiter,
+                         fontsize, color):
+        """Create and add a CurvedText object to follow a curve.
+
+        Args:
+            self (object): Object instance.
+            x (np.ndarray): X coordinates of the curve.
+            y (np.ndarray): Y coordinates of the curve.
+            text (str): Text to display along the curve.
+            va (str): Vertical alignment.
+            axes (matplotlib.axes.Axes): Axes to add the text to.
+            delimiter (str): Delimiter to split text into characters.
+            fontsize (float): Font size for the text.
+            color (str): Color of the text.
+        
+        """
+        class CurvedText(mtext.Text):
+            """A text object that follows an arbitrary curve."""
+
+            def __init__(self, x, y, text, axes, delimiter, **kwargs):
+                """Initialize CurvedText with characters positioned along a curve.
+
+                Args:
+                    self (object): Instance of CurvedText.
+                    x (np.ndarray): X coordinates of the curve.
+                    y (np.ndarray): Y coordinates of the curve.
+                    text (str): Text to display along the curve.
+                    axes (matplotlib.axes.Axes): Axes to add text artists to.
+                    delimiter (str): Delimiter to split text into characters.
+                    **kwargs: Additional keyword arguments for text properties.
+                
+                """
+                super().__init__(x[0], y[0], ' ', **kwargs)
+                axes.add_artist(self)
+                self.axes = axes
+                self.__x = x
+                self.__y = y
+                self.delimiter = delimiter
+                self.__Characters = []
+                for c in text.split(delimiter):
+                    char = 'a' if c == ' ' else c
+                    alpha = 0.0 if c == ' ' else 1.0
+                    t = mtext.Text(0, 0, char, alpha=alpha, **kwargs)
+                    self.__Characters.append((c, t))
+                    axes.add_artist(t)
+
+            def set_zorder(self, zorder):
+                """Set the z-order for the main object and its character texts.
+
+                Args:
+                    self (object): Instance of the class.
+                    zorder (int): Base drawing order for the main object.
+                
+                """
+                super().set_zorder(zorder)
+                for _, text in self.__Characters:
+                    text.set_zorder(zorder + 1)
+
+            def draw(self, renderer, *args, **kwargs):
+                """Draw the object by updating character positions along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    renderer (RendererBase): Matplotlib renderer instance.
+                    *args: Additional positional arguments.
+                    **kwargs: Additional keyword arguments.
+                
+                """
+                self.update_positions(renderer)
+
+            def update_positions(self, renderer):
+                """Update character positions and orientations along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    renderer (RendererBase): Matplotlib renderer instance.
+                
+                """
+                aspect = self._compute_aspect_ratio()
+                x_fig, y_fig = self._get_curve_figure_coords()
+                cum_lengths, seg_angles, seg_degs = self._compute_curve_metrics(
+                    x_fig, y_fig
+                )
+                rel_pos = 10
+                offset_dist = 0.6
+                extra_space = 2
+                for char, txt in self.__Characters:
+                    rel_pos = self._process_character(
+                        txt, renderer, rel_pos, cum_lengths, seg_angles,
+                        seg_degs, aspect, offset_dist, extra_space
+                    )
+
+            def _compute_aspect_ratio(self):
+                """Compute the axes aspect ratio for coordinate transformation.
+
+                Args:
+                    self (object): Instance of the class.
+
+                Returns:
+                    float: Aspect ratio for scaling between data and figure coordinates.
+                
+                """
+                xlim = self.axes.get_xlim()
+                ylim = self.axes.get_ylim()
+                fig_w, fig_h = self.axes.get_figure().get_size_inches()
+                _, _, w, h = self.axes.get_position().bounds
+                return ((fig_w * w) / (fig_h * h)) * (
+                    (ylim[1] - ylim[0]) / (xlim[1] - xlim[0])
+                )
+
+            def _get_curve_figure_coords(self):
+                """Transform curve data coordinates to figure coordinates.
+
+                Args:
+                    self (object): Instance of the class.
+
+                Returns:
+                    tuple: Arrays of x and y coordinates in figure space.
+                
+                """
+                coords = list(zip(self.__x, self.__y))
+                x_fig, y_fig = zip(*self.axes.transData.transform(coords))
+                return np.array(x_fig), np.array(y_fig)
+
+            def _compute_curve_metrics(self, x_fig, y_fig):
+                """Compute curve segment metrics for positioning text along a curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    x_fig (np.ndarray): X coordinates in figure space.
+                    y_fig (np.ndarray): Y coordinates in figure space.
+
+                Returns:
+                    tuple:
+                        cum_lengths (np.ndarray): Cumulative lengths along the curve.
+                        seg_angles (np.ndarray): Segment angles in radians.
+                        seg_degs (np.ndarray): Segment angles in degrees.
+                
+                """
+                seg_dist = np.sqrt(np.diff(x_fig) ** 2 + np.diff(y_fig) ** 2)
+                cum_lengths = np.insert(np.cumsum(seg_dist), 0, 0)
+                seg_angles = np.arctan2(np.diff(y_fig), np.diff(x_fig))
+                seg_degs = np.rad2deg(seg_angles)
+                return cum_lengths, seg_angles, seg_degs
+
+            def _advance_rel_pos(self, rel_pos, width):
+                """Advance the relative position by the character width.
+
+                Args:
+                    self (object): Instance of the class.
+                    rel_pos (float): Current relative position along the curve.
+                    width (float): Width of the character.
+
+                Returns:
+                    float: Updated relative position.
+                
+                """
+                return rel_pos + width
+
+            def _process_character(
+                self, txt, renderer, rel_pos, cum_lengths, seg_angles, seg_degs,
+                aspect, offset_dist, extra_space
+            ):
+                """Position and orient a character along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object for the character.
+                    renderer (RendererBase): Matplotlib renderer instance.
+                    rel_pos (float): Current position along the curve.
+                    cum_lengths (np.ndarray): Cumulative lengths along the curve.
+                    seg_angles (np.ndarray): Segment angles in radians.
+                    seg_degs (np.ndarray): Segment angles in degrees.
+                    aspect (float): Aspect ratio for scaling.
+                    offset_dist (float): Offset distance from the curve.
+                    extra_space (float): Extra spacing after the character.
+
+                Returns:
+                    float: Updated relative position for the next character.
+                
+                """
+                self._reset_text_rotation_and_va(txt)
+                width = self._get_text_width(txt, renderer)
+                if self._should_hide_text(rel_pos, width, cum_lengths):
+                    self._hide_text(txt)
+                    return self._advance_rel_pos(rel_pos, width)
+                self._show_text(txt)
+                il, ir = self._find_segment_indices(cum_lengths, rel_pos, width)
+                used = self._compute_used_length(cum_lengths, il, rel_pos)
+                frac = self._compute_fraction(width, used, cum_lengths, il)
+                x, y = self._interpolate_position(il, ir, frac)
+                txt.set_va(self.get_va())
+                bbox1, bbox2 = self._get_adjusted_bbox(txt, renderer)
+                dr = self._compute_displacement(bbox1, bbox2)
+                drp = self._rotate_displacement(dr, seg_angles[il], aspect)
+                base_pos = self._compute_base_position(x, y, drp)
+                normal = self._compute_normal(seg_angles[il], aspect)
+                pos = self._apply_offset(base_pos, normal, offset_dist)
+                self._set_text_properties(txt, pos, seg_degs[il])
+                return self._update_rel_pos(rel_pos, width, used, extra_space)
+
+            def _reset_text_rotation_and_va(self, txt):
+                """Reset text rotation and vertical alignment to default.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object to reset.
+                
+                """
+                txt.set_rotation(0)
+                txt.set_va('center')
+
+            def _get_text_width(self, txt, renderer):
+                """Return the width of a text object in display units.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object.
+                    renderer (RendererBase): Matplotlib renderer instance.
+
+                Returns:
+                    float: Width of the text in display units (pixels).
+                
+                """
+                bbox = txt.get_window_extent(renderer=renderer)
+                return bbox.width
+
+            def _should_hide_text(self, rel_pos, width, cum_lengths):
+                """Determine if the text should be hidden based on position.
+
+                Args:
+                    self (object): Instance of the class.
+                    rel_pos (float): Current position along the curve.
+                    width (float): Width of the character.
+                    cum_lengths (np.ndarray): Cumulative lengths along the curve.
+
+                Returns:
+                    bool: True if the character should be hidden, False otherwise.
+                
+                """
+                return rel_pos + width / 2 > cum_lengths[-1]
+
+            def _hide_text(self, txt):
+                """Hide the given text object by setting its alpha to zero.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object to hide.
+                
+                """
+                txt.set_alpha(0.0)
+
+            def _show_text(self, txt):
+                """Show the given text object by setting its alpha to one.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object to show.
+                
+                """
+                txt.set_alpha(1.0)
+
+            def _find_segment_indices(self, cum_lengths, rel_pos, width):
+                """Find segment indices for placing a character along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    cum_lengths (np.ndarray): Cumulative lengths along the curve.
+                    rel_pos (float): Current position along the curve.
+                    width (float): Width of the character.
+
+                Returns:
+                    tuple: Indices (il, ir) of the curve segment for the character.
+                
+                """
+                center_pos = rel_pos + width / 2
+                il = np.where(center_pos >= cum_lengths)[0][-1]
+                ir = np.where(center_pos <= cum_lengths)[0][0]
+                if ir == il:
+                    ir += 1
+                return il, ir
+
+            def _compute_used_length(self, cum_lengths, il, rel_pos):
+                """Compute the length already used along the curve for character placement.
+
+                Args:
+                    self (object): Instance of the class.
+                    cum_lengths (np.ndarray): Cumulative lengths along the curve.
+                    il (int): Index of the left segment.
+                    rel_pos (float): Current position along the curve.
+
+                Returns:
+                    float: Length already used along the curve from rel_pos to segment il.
+                
+                """
+                return cum_lengths[il] - rel_pos
+
+            def _compute_fraction(self, width, used, cum_lengths, il):
+                """Compute the fractional position of a character within a curve segment.
+
+                Args:
+                    self (object): Instance of the class.
+                    width (float): Width of the character.
+                    used (float): Length already used along the curve.
+                    cum_lengths (np.ndarray): Cumulative lengths along the curve.
+                    il (int): Index of the left segment.
+
+                Returns:
+                    float: Fractional position within the segment for character placement.
+                
+                """
+                seg_len = cum_lengths[il + 1] - cum_lengths[il]
+                return (width / 2 - used) / seg_len
+
+            def _interpolate_position(self, il, ir, frac):
+                """Interpolate the (x, y) position for a character along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    il (int): Index of the left segment.
+                    ir (int): Index of the right segment.
+                    frac (float): Fractional distance between il and ir.
+
+                Returns:
+                    tuple: Interpolated (x, y) coordinates.
+                
+                """
+                x = self.__x[il] + frac * (self.__x[ir] - self.__x[il])
+                y = self.__y[il] + frac * (self.__y[ir] - self.__y[il])
+                return x, y
+
+            def _get_adjusted_bbox(self, txt, renderer):
+                """Get the bounding boxes of a text object before and after alignment.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object.
+                    renderer (RendererBase): Matplotlib renderer instance.
+
+                Returns:
+                    tuple: Bounding boxes (bbox1, bbox2) before and after vertical alignment.
+                
+                """
+                bbox1 = txt.get_window_extent(renderer=renderer)
+                txt.set_va(self.get_va())
+                bbox2 = txt.get_window_extent(renderer=renderer)
+                return bbox1, bbox2
+
+            def _compute_displacement(self, bbox1, bbox2):
+                """Compute the displacement vector between two bounding boxes in data coords.
+
+                Args:
+                    self (object): Instance of the class.
+                    bbox1 (Bbox): First bounding box (before alignment).
+                    bbox2 (Bbox): Second bounding box (after alignment).
+
+                Returns:
+                    np.ndarray: Displacement vector from bbox1 to bbox2 in data coordinates.
+                
+                """
+                pts1 = bbox1.get_points()
+                pts2 = bbox2.get_points()
+                pts1_data = self.axes.transData.inverted().transform(pts1)
+                pts2_data = self.axes.transData.inverted().transform(pts2)
+                return pts2_data[0] - pts1_data[0]
+
+            def _rotate_displacement(self, dr, rad, aspect):
+                """Rotate a displacement vector by a given angle and aspect ratio.
+
+                Args:
+                    self (object): Instance of the class.
+                    dr (np.ndarray): Displacement vector to rotate.
+                    rad (float): Rotation angle in radians.
+                    aspect (float): Aspect ratio for scaling.
+
+                Returns:
+                    np.ndarray: Rotated displacement vector.
+                
+                """
+                rot_mat = self._rotation_matrix(rad, aspect)
+                return np.dot(dr, rot_mat)
+
+            def _compute_base_position(self, x, y, drp):
+                """Compute the base position for a character along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    x (float): X coordinate along the curve.
+                    y (float): Y coordinate along the curve.
+                    drp (np.ndarray): Displacement vector to adjust the base position.
+
+                Returns:
+                    np.ndarray: Adjusted (x, y) position as a NumPy array.
+                
+                """
+                return np.array([x, y]) + drp
+
+            def _compute_normal(self, rad, aspect):
+                """Compute the normal vector at a point on the curve, accounting for aspect.
+
+                Args:
+                    self (object): Instance of the class.
+                    rad (float): Angle (in radians) of the curve segment.
+                    aspect (float): Aspect ratio for scaling the y-component.
+
+                Returns:
+                    np.ndarray: Normalized normal vector (2D) at the given angle.
+                
+                """
+                normal = np.array([-np.sin(rad), np.cos(rad) * aspect])
+                return normal / np.linalg.norm(normal)
+
+            def _apply_offset(self, base_pos, normal, offset_dist):
+                """Apply an offset to a base position along the normal vector.
+
+                Args:
+                    self (object): Instance of the class.
+                    base_pos (np.ndarray): Base (x, y) position along the curve.
+                    normal (np.ndarray): Normalized normal vector at the position.
+                    offset_dist (float): Distance to offset from the base position.
+
+                Returns:
+                    np.ndarray: Offset (x, y) position as a NumPy array.
+                
+                """
+                return base_pos + offset_dist * normal
+
+            def _set_text_properties(self, txt, pos, deg):
+                """Set the position, rotation, and alignment of a text object.
+
+                Args:
+                    self (object): Instance of the class.
+                    txt (Text): Matplotlib text object to modify.
+                    pos (tuple or np.ndarray): (x, y) position for the text.
+                    deg (float): Rotation angle in degrees.
+
+                """
+                txt.set_position(pos)
+                txt.set_rotation(deg)
+                txt.set_va('center')
+                txt.set_ha('center')
+
+            def _update_rel_pos(self, rel_pos, width, used, extra_space):
+                """Update the relative position for the next character along the curve.
+
+                Args:
+                    self (object): Instance of the class.
+                    rel_pos (float): Current relative position along the curve.
+                    width (float): Width of the current character.
+                    used (float): Length already used along the curve for this character.
+                    extra_space (float): Additional space to add after the character.
+
+                Returns:
+                    float: Updated relative position for placing the next character.
+                
+                """
+                return rel_pos + width - used + extra_space
+
+            def _rotation_matrix(self, rad, aspect):
+                """Return a 2D rotation matrix with aspect ratio correction.
+
+                Args:
+                    self (object): Instance of the class.
+                    rad (float): Rotation angle in radians.
+                    aspect (float): Aspect ratio (y/x scaling correction).
+
+                Returns:
+                    np.ndarray: 2x2 rotation matrix for the given angle and aspect.
+                
+                """
+                return np.array([
+                    [np.cos(rad), np.sin(rad) * aspect],
+                    [-np.sin(rad) / aspect, np.cos(rad)]
+                ])
+
+        CurvedText(
+            x=x, y=y, text=text, va=va, axes=axes,
+            delimiter=delimiter, fontsize=fontsize, color=color
+        )
+
+    def _get_game_result(self) -> str:
+        """Return the game outcome string.
+
+        Args:
+            self (object): The instance of the class.
+
+        Returns:
+            str: 'Success' if the game was successful, otherwise 'Failure'.
+        
+        """
+        return 'Success' if self.success else 'Failure'
+
+    def textSpanAcrossAxis(self, text, width, height, fig=None, ax=None):
+        """
+        Auto-decrease and re-expand the fontsize of a text object to match the axis extent.
+
+        Args:
+            text (matplotlib.text.Text): Text object to resize.
+            width (float): Allowed width in data coordinates.
+            height (float): Allowed height in data coordinates.
+            fig (matplotlib.figure.Figure): Figure containing the text.
+            ax (matplotlib.axes.Axes): Axes containing the text.
+        
+        """
+        size = fig.get_size_inches()
+        whratio = size[0] / size[1]
+
+        # 0.98 as a security to avoid buggy overlapses
+        self._decrease_font_until_fit(text, 0.98*width, 0.98*height, fig, ax, whratio)
+        self._increase_font_until_fit(text, 0.98*width, 0.98*height, fig, ax, whratio)
+
+    def _fits_within_bounds(self, bbox, width, height, whratio):
+        """Check if a bounding box fits within given width and height constraints.
+
+        Args:
+            self (object): The instance of the class.
+            bbox (Bbox): Bounding box to check.
+            width (float): Maximum allowed width.
+            height (float): Maximum allowed height.
+            whratio (float): Width-to-height aspect ratio correction.
+
+        Returns:
+            bool: True if bbox fits within the constraints, False otherwise.
+        
+        """
+        fits_w = bbox.width * whratio < width if width else True
+        fits_h = bbox.height / whratio < height if height else True
+        return fits_w and fits_h
+
+    def _decrease_font_until_fit(self, text, width, height, fig, ax, whratio,
+                                dFontDecrease=1.):
+        """Decrease font size until text fits within specified bounds.
+
+        Args:
+            self (object): The instance of the class.
+            text (Text): Matplotlib text object to resize.
+            width (float): Maximum allowed width.
+            height (float): Maximum allowed height.
+            fig (Figure): Matplotlib figure.
+            ax (Axes): Matplotlib axes.
+            whratio (float): Width-to-height aspect ratio correction.
+            dFontDecrease (float, optional): Font size decrement step.
+                Defaults to 1.
+        
+        """
+        fontsize = float(text.get_fontsize())
+        while fontsize > 1:
+            text.draw(fig.canvas.renderer)
+            bbox = text.get_window_extent().transformed(ax.transData.inverted())
+            if self._fits_within_bounds(bbox, width, height, whratio):
+                break
+            fontsize = py_max(fontsize - dFontDecrease, 1)
+            text.set_fontsize(fontsize)
+
+    def _increase_font_until_fit(self, text, width, height, fig, ax, whratio,
+                                dFontIncrease=0.5):
+        """Increase font size until text nearly fills the given bounds.
+
+        Args:
+            self (object): The instance of the class.
+            text (Text): Matplotlib text object to resize.
+            width (float): Maximum allowed width.
+            height (float): Maximum allowed height.
+            fig (Figure): Matplotlib figure.
+            ax (Axes): Matplotlib axes.
+            whratio (float): Width-to-height aspect ratio correction.
+            dFontIncrease (float, optional): Font size increment step.
+                Defaults to 0.001.
+        
+        """
+        max_iter = 500
+        for _ in range(max_iter):
+            text.draw(fig.canvas.renderer)
+            bbox = text.get_window_extent().transformed(ax.transData.inverted())
+            if (bbox.width * whratio > width) or (bbox.height / whratio > height):
+                break
+            new_size = text.get_fontsize() + dFontIncrease
+            text.set_fontsize(new_size)
+
+    def format_time(self) -> str:
+        """Return formatted time string in days.
+
+        Args:
+            self (object): The instance of the class.
+
+        Returns:
+            str: Time in days, formatted as '<days> d'.
+        
+        """
+        time_days = self.timeStep * self.periodLength
+        return f"{time_days:.0f} d"
+
+    def _count_trajectory_points(self):
+        """Count total points and lengths of each trajectory segment.
+
+        Args:
+            self (object): The instance of the class.
+
+        Returns:
+            tuple: (total_points, [lengths of each trajectory segment])
+        
+        """
+        lengths = [len(xs) for xs in self.trajectories['x']]
+        total = sum(lengths)
+        return total, lengths
+
+    def _generate_fade_colors(self, total_points):
+        """Generate RGBA colors fading from alpha 0.1 to 1.0 in red.
+
+        Args:
+            self (object): The instance of the class.
+            total_points (int): Total number of trajectory points.
+
+        Returns:
+            np.ndarray: Array of RGBA colors with increasing alpha.
+        
+        """
+        alphas = np.linspace(0.1, 1.0, total_points)
+        colors = np.zeros((total_points, 4))
+        colors[:, 0] = 1.0  # Red channel
+        colors[:, 3] = alphas  # Alpha channel
+        return colors
+
+    def figToArray(self, fig):
+        """Convert Matplotlib figure to a NumPy array.
+
+        Args:
+            self (object): The instance of the class.
+            fig (Figure): Matplotlib figure to convert.
+
+        Returns:
+            np.ndarray: Image array (height, width, 3) in uint8 RGB format.
+        
+        """
+        fig.canvas.draw()
+        width, height = fig.canvas.get_width_height()
+        image_array = frombuffer(
+            fig.canvas.tostring_argb(), dtype=uint8
+            # fig.canvas.tostring_rgb(), dtype=uint8
+        ).reshape(height, width, 4)
+        return image_array
+
+    def clear_axis(self, axis):
+        """Safely clear a matplotlib axis.
+
+        Args:
+            self (object): The instance of the class.
+            axis (Axes): Matplotlib axis to clear.
+        
+        """
+        try:
+            axis.clear()
+        except Exception:
+            pass
+
+    def captureKeyPress(self, event):
+        """Capture key pressed through manual user interaction.
+
+        Args:
+            self (object): The instance of the class.
+            event (Event): Matplotlib key press event.
+
+        """
+        self.keyPressed = event.key
