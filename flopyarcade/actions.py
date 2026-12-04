@@ -1019,3 +1019,72 @@ class ActionsMixin:
         else:
             self.update_action_multi_wells_d(action)
 
+    def _get_delta_1d(self, action):
+        """Get action delta for 1D environments.
+
+        Args:
+            self (object): The instance of the class.
+            action (str): Action string.
+
+        Returns:
+            float: Delta value (+/- actionRange or 0).
+        
+        """
+        if action == 'up':
+            return self.actionRange
+        elif action == 'down':
+            return -self.actionRange
+        return 0
+
+    def _get_delta_2d(self, action):
+        """Get action delta for 2D environments.
+
+        Args:
+            self (object): The instance of the class.
+            action (str): Action string.
+
+        Returns:
+            float: Delta value (+/- actionRange or 0).
+        
+        """
+        if action == 'up':
+            return self.actionRange
+        elif action == 'down':
+            return -self.actionRange
+        return 0
+
+    def _calc_delta(self, positive_action, negative_action):
+        """Calculate net delta from positive and negative action values.
+
+        Args:
+            self (object): The instance of the class.
+            positive_action (float): Increment value.
+            negative_action (float): Decrement value.
+
+        Returns:
+            float: Net delta scaled by actionRange.
+        
+        """
+        return (positive_action - negative_action) * self.actionRange
+
+    def _calculate_displacement(self, action, offset):
+        """Calculate net displacement in y and x directions based on action values.
+
+        Args:
+            self (object): The instance of the class.
+            action (list or np.ndarray): Action values for all wells.
+            offset (int): Offset index for the current well's action values.
+
+        Returns:
+            tuple: (dy, dx) net displacement in y and x directions.
+        
+        """
+        dy_up = action[offset + 0] * self.actionRange
+        dy_down = action[offset + 1] * self.actionRange
+        dy = dy_up - dy_down
+
+        dx_left = action[offset + 2] * self.actionRange
+        dx_right = action[offset + 3] * self.actionRange
+        dx = dx_left - dx_right
+
+        return dy, dx
