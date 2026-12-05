@@ -195,15 +195,31 @@ class GreensSurrogate:
         return h
 
     def predict_from_env(self, env) -> np.ndarray:
-        """Predict head field by reading well state from a FloPyEnv instance."""
+        """Predict head field by reading well state from a FloPyEnv instance.
+
+        Handles both single-well envs (wellX/wellY/wellQ as direct attrs)
+        and multi-well envs (helperWells dict).
+        """
         positions = []
         rates = []
-        for i in range(1, self.n_wells + 1):
-            x = float(env.helperWells.get(f"wellX{i}", 50.0))
-            y = float(env.helperWells.get(f"wellY{i}", 50.0))
-            q = float(env.helperWells.get(f"wellQ{i}", 0.0))
+        n_helper = getattr(env, 'nHelperWells', 0)
+
+        if n_helper > 0 and hasattr(env, 'helperWells'):
+            # Multi-well envs (4s-c, 6r-c, etc.)
+            for i in range(1, self.n_wells + 1):
+                x = float(env.helperWells.get(f"wellX{i}", 50.0))
+                y = float(env.helperWells.get(f"wellY{i}", 50.0))
+                q = float(env.helperWells.get(f"wellQ{i}", 0.0))
+                positions.append((x, y))
+                rates.append(q)
+        else:
+            # Single-well envs (1s-d, 2s-d, 3s-d, 1r-d, 2r-d, 3r-d)
+            x = float(getattr(env, 'wellX', 50.0))
+            y = float(getattr(env, 'wellY', 50.0))
+            q = float(getattr(env, 'wellQ', 0.0))
             positions.append((x, y))
             rates.append(q)
+
         return self.predict(positions, rates)
 
     @property
