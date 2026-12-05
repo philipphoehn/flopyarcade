@@ -61,7 +61,7 @@ from numpy import sin as numpySin
 from numpy import pi as numpyPi
 # from numpy import chararray
 from numpy import add, arange, argmax, argsort, array, ceil, copy, concatenate, divide, empty
-from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, max, maximum, min, minimum
+from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, maximum, minimum
 from numpy import mean, multiply, ones, prod, reshape, shape, sqrt, subtract, uint8, unique, zeros
 from numpy import sum as numpySum
 from numpy import abs as numpyAbs
@@ -151,13 +151,31 @@ class FloPyArcade:
     Initializes a game environment and allows playing the game.
     """
 
-    def __init__(self, agent=None, modelNameLoad=None, modelName='FloPyArcade',
-                 animationFolder=None, NAGENTSTEPS=200, PATHMF2005=None,
-                 PATHMP6=None, surrogateSimulator=None, flagSavePlot=False,
-                 flagManualControl=False, actions=None, flagRender=False,
-                 keepTimeSeries=False, ENVTYPE='1s-d', nLay=1, nRow=100,
-                 nCol=100, OBSPREP='perceptron', flagBlit=True,
-                 smoothFrames=4, smoothSubdiv=10, actionBar=True):
+    def __init__(
+        self,
+        agent: 'FloPyAgent | None' = None,
+        modelNameLoad: str | None = None,
+        modelName: str = 'FloPyArcade',
+        animationFolder: str | None = None,
+        NAGENTSTEPS: int = 200,
+        PATHMF2005: str | None = None,
+        PATHMP6: str | None = None,
+        surrogateSimulator: object | None = None,
+        flagSavePlot: bool = False,
+        flagManualControl: bool = False,
+        actions: list | None = None,
+        flagRender: bool = False,
+        keepTimeSeries: bool = False,
+        ENVTYPE: str = '1s-d',
+        nLay: int = 1,
+        nRow: int = 100,
+        nCol: int = 100,
+        OBSPREP: str = 'perceptron',
+        flagBlit: bool = True,
+        smoothFrames: int = 4,
+        smoothSubdiv: int = 10,
+        actionBar: bool = True,
+    ) -> None:
         """Constructor.
 
         Args:

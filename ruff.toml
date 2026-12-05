@@ -1,0 +1,32 @@
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "E501",   # line-too-long (handled by formatter)
+    "N802",   # function-name (legacy naming in public API)
+    "N803",   # arg-name (legacy naming in public API)
+    "N806",   # non-lowercase-variable-in-function (legacy)
+    "N815",   # mixed-case-variable-in-global (legacy constants)
+    "N816",   # mixed-case-variable-in-global (legacy)
+    "B008",   # do-not-mutate-default-arg (common in this codebase)
+    "SIM108", # use ternary (readability tradeoff)
+]
+
+[lint.per-file-ignores]
+"flopyarcade/tests/*" = ["N802", "N803", "B008"]
+"flopyarcade/examples/*" = ["N802", "N803", "B008"]
+
+[lint.isort]
+known-first-party = ["flopyarcade"]
+
+[format]
+line-length = 99
+quote-style = "single"

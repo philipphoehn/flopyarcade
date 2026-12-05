@@ -61,7 +61,7 @@ from numpy import sin as numpySin
 from numpy import pi as numpyPi
 # from numpy import chararray
 from numpy import add, arange, argmax, argsort, array, ceil, copy, concatenate, divide, empty
-from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, max, maximum, min, minimum
+from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, maximum, minimum
 from numpy import mean, multiply, ones, prod, reshape, shape, sqrt, subtract, uint8, unique, zeros
 from numpy import sum as numpySum
 from numpy import abs as numpyAbs
@@ -402,9 +402,9 @@ class FloPyAgent:
             self.perform_novelty_search(env)
 
             if self.geneticGeneration+1 >= self.hyParams['ADDNOVELTYEVERY']:
-                print('lowest novelty', min(self.novelties))
+                print('lowest novelty', np.min(self.novelties))
                 print('average novelty', mean(self.novelties))
-                print('highest novelty', max(self.novelties))
+                print('highest novelty', np.max(self.novelties))
 
             # returning best-performing agents
             self.returnChildrenGenetic(sortedParentIdxs)
@@ -416,7 +416,7 @@ class FloPyAgent:
             MODELNAME = self.envSettings['MODELNAME']
             MODELNAMEGENCOUNT = (MODELNAME + '_gen' +
                 str(self.geneticGeneration + 1).zfill(self.zFill) + '_avg' +
-                str('%.1f' % (max(self.rewards))))
+                str('%.1f' % (np.max(self.rewards))))
             # saving best agent of the current generation
             self.saveBestAgent(MODELNAME)
 
@@ -545,9 +545,9 @@ class FloPyAgent:
                     self.agentsDuplicate.append(iAgent)
 
     def _log_generation_rewards(self):
-        logger.info('rewards: low=%.1f avg=%.1f high=%.1f', min(self.rewards), mean(self.rewards), max(self.rewards))
+        logger.info('rewards: low=%.1f avg=%.1f high=%.1f', np.min(self.rewards), mean(self.rewards), np.max(self.rewards))
         if self.envSettings['SEEDSRANDOM']:
-            self.bestRewards.append(max(self.rewards))
+            self.bestRewards.append(np.max(self.rewards))
             logger.info('sliding best (n=50)=%.1f', mean(self.bestRewards[-50:]))
 
     def _sort_and_save_top_agents(self):
@@ -1101,8 +1101,8 @@ class FloPyAgent:
             self.gameRewardsCV.append(self.gameReward)
 
         self.average_rewardCV = mean(self.gameRewardsCV)
-        self.min_rewardCV = min(self.gameRewardsCV)
-        self.max_rewardCV = max(self.gameRewardsCV)
+        self.min_rewardCV = np.min(self.gameRewardsCV)
+        self.max_rewardCV = np.max(self.gameRewardsCV)
 
     def runAgentsGenetic(self, agentCounts, env):
         """Run genetic agent optimisation, if opted for with multiprocessing.
@@ -1127,7 +1127,7 @@ class FloPyAgent:
                 (self.geneticGeneration + 1))
             chunksTotal = self.yieldChunks(agentCounts,
                 cores*self.maxTasksPerWorker)
-            nChunks = ceil((max(agentCounts)+1)/(cores*self.maxTasksPerWorker))
+            nChunks = ceil((np.max(agentCounts)+1)/(cores*self.maxTasksPerWorker))
             nChunks *= (self.hyParams['NGAMESAVERAGED']+1-self.currentGame)
             nChunksRemaining = copy(nChunks)
             # batch processing to avoid memory explosion
@@ -1147,7 +1147,7 @@ class FloPyAgent:
 
                 logger.info(
                     'Currently: %d/%d agents, game %d/%d, gen %d/%d | ETA: %s h/gen, %s h total',
-                    min(chunk), max(agentCounts)+1,
+                    np.min(chunk), np.max(agentCounts)+1,
                     self.currentGame, self.hyParams['NGAMESAVERAGED'],
                     self.geneticGeneration + 1, self.hyParams['NGENERATIONS'],
                     runtimeGenEstimate, runtimeGensEstimate
@@ -1690,7 +1690,7 @@ class FloPyAgent:
             # novelty = diffs/diffsCount
 
             # alternative way
-            ln = min([len(actions1[:,0]), len(actions2[:,0])])
+            ln = np.min([len(actions1[:,0]), len(actions2[:,0])])
             nActionLists = len(actions1)
             diffsCount = ln*nActionLists
             diffs = numpySum(numpyAbs(subtract(

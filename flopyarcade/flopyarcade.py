@@ -58,7 +58,7 @@ from numpy import sin as numpySin
 from numpy import pi as numpyPi
 # from numpy import chararray
 from numpy import add, arange, argmax, argsort, array, ceil, copy, concatenate, divide, empty
-from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, max, maximum, min, minimum
+from numpy import expand_dims, extract, float32, frombuffer, int32, linspace, maximum, minimum
 from numpy import mean, multiply, ones, prod, reshape, shape, sqrt, subtract, uint8, unique, zeros
 from numpy import sum as numpySum
 from numpy import abs as numpyAbs

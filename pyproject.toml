@@ -91,3 +91,20 @@ exclude = ["BRANCH_ANALYSIS*", "mac-build*", "tools*", "examples*", "docs*"]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
 ]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+disallow_untyped_defs = false
+no_implicit_optional = true
+check_untyped_defs = true
+# Start permissive; tighten over time
+ignore_missing_imports = true
+exclude = [
+    "build/",
+    "mac-build/",
+    "BRANCH_ANALYSIS/",
+    "flopyarcade/examples/",
+]
