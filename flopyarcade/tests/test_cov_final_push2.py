@@ -441,15 +441,16 @@ class TestLoadHeadFile:
     def test_load_heads_success(self):
         env = make_env_base(model_ws='/tmp/ws', MODELNAME='TestModel')
         mock_heads = MagicMock()
-        with patch('flopyarcade.render.bf') as mock_bf:
-            mock_bf.HeadFile.return_value = mock_heads
+        import flopy.utils.binaryfile as _bf_mod
+        with patch.object(_bf_mod, 'HeadFile') as mock_bf:
+            mock_bf.return_value = mock_heads
             result = RenderMixin._load_head_file(env)
             assert result is mock_heads
 
     def test_load_heads_failure(self):
         env = make_env_base(model_ws='/tmp/ws', MODELNAME='TestModel')
-        with patch('flopyarcade.render.bf') as mock_bf:
-            mock_bf.HeadFile.side_effect = Exception("not found")
+        import flopy.utils.binaryfile as _bf_mod
+        with patch.object(_bf_mod, 'HeadFile', side_effect=Exception("not found")):
             result = RenderMixin._load_head_file(env)
             assert result is None
 
