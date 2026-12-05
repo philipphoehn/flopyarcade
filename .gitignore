@@ -7,6 +7,13 @@ flopyarcade/models/
 flopyarcade/runs/
 flopyarcade/temp/
 flopyarcade/www/
+flopyarcade/mfsim.lst
+flopyarcade/mfsim.stdout
 .git/
 .coverage
-coverage.xmldqn_checkpoint/
+coverage.xml
+dqn_checkpoint/
+.travis.yml
+HANDOFF_*.md
+benchmark_results_*.json
+BRANCH_ANALYSIS/
