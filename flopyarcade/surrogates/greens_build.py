@@ -151,29 +151,102 @@ def build_greens_table(
     print(f"  K={K:.2f}, nHelperWells={n_wells}")
 
     if n_wells == 0:
-        # No helper wells: just store h_base (boundary-condition head)
+        # Check if this is a main-well env (wellX/wellY/wellQ exist)
+        has_main_well = hasattr(env, 'wellX') and hasattr(env, 'wellY') and hasattr(env, 'wellQ')
+        if not has_main_well or env.wellQ == 0:
+            # Truly no wells: just store h_base
+            env.runMODFLOW(check=False)
+            h_base = np.asarray(env.heads, dtype=np.float64)
+            if h_base.ndim == 3:
+                h_base = h_base[0]
+            print(f"  h_base: range [{h_base.min():.3f}, {h_base.max():.3f}] (no wells)")
+            np.savez_compressed(
+                out_path,
+                G=np.zeros((1, 1, nrow, ncol), dtype=np.float32),
+                h_base=h_base.astype(np.float32),
+                x_grid=np.array([50.0], dtype=np.float32),
+                y_grid=np.array([50.0], dtype=np.float32),
+                K=np.float32(K),
+                nrow=np.int32(nrow),
+                ncol=np.int32(ncol),
+                n_wells=np.int32(0),
+                envtype=np.array(envtype),
+                n_grid=np.int32(1),
+            )
+            final_mb = out_path.stat().st_size / 1e6
+            print(f"  Saved: {out_path} ({final_mb:.2f} MB)")
+            return out_path
+
+        # Main-well env: build G for the main well position range
+        print(f"  Main well detected: X={env.wellX:.2f}, Y={env.wellY:.2f}, Q={env.wellQ:.2f}")
+        margin = max(20, ncol // 10)
+        x_min = max(3, float(env.wellX) - margin)
+        x_max = min(ncol - 3, float(env.wellX) + margin)
+        y_min = max(3, float(env.wellY) - margin)
+        y_max = min(nrow - 3, float(env.wellY) + margin)
+        x_grid = np.linspace(x_min, x_max, n_grid)
+        y_grid = np.linspace(y_min, y_max, n_grid)
+        print(f"  Main-well grid: X=[{x_min:.1f}, {x_max:.1f}], Y=[{y_min:.1f}, {y_max:.1f}], {n_grid}x{n_grid}")
+
+        # h_base: run with well at zero rate
+        original_q = env.wellQ
+        env.wellQ = 0.0
+        env._update_cell_info()
+        env._update_modflow_wel()
         env.runMODFLOW(check=False)
         h_base = np.asarray(env.heads, dtype=np.float64)
         if h_base.ndim == 3:
             h_base = h_base[0]
-        print(f"  h_base: range [{h_base.min():.3f}, {h_base.max():.3f}] (no helper wells)")
+        env.wellQ = original_q
+        env._update_cell_info()
+        env._update_modflow_wel()
+        print(f"  h_base: range [{h_base.min():.3f}, {h_base.max():.3f}]")
 
-        # Store as a minimal table (G is empty)
+        # Build G table: G(gi,gj) = head with unit well at (x_grid[gi], y_grid[gj]) - h_base
+        G_store = np.zeros((n_grid, n_grid, nrow, ncol), dtype=np.float32)
+        t0 = time.perf_counter()
+        total = n_grid * n_grid
+        for gi, gx in enumerate(x_grid):
+            for gj, gy in enumerate(y_grid):
+                env.wellX = float(gx)
+                env.wellY = float(gy)
+                env.wellQ = 1.0  # unit rate for Green's function
+                env._update_cell_info()
+                env._update_modflow_wel()
+                env.runMODFLOW(check=False)
+                h = np.asarray(env.heads, dtype=np.float64)
+                if h.ndim == 3:
+                    h = h[0]
+                G_store[gi, gj] = (h - h_base).astype(np.float32)
+
+            # Restore well Q
+            env.wellQ = original_q
+            if (gi + 1) % 10 == 0 or gi == n_grid - 1:
+                elapsed = time.perf_counter() - t0
+                rate = (gi + 1) * n_grid / elapsed if elapsed > 0 else 1
+                eta = (total - (gi + 1) * n_grid) / rate if rate > 0 else 0
+                print(f"  Progress: {gi+1}/{n_grid} ({(gi+1)*n_grid}/{total} solves) "
+                      f"[{elapsed:.0f}s, ETA {eta:.0f}s]")
+
+        build_time = time.perf_counter() - t0
+        raw_mb = G_store.nbytes / 1e6
+        print(f"  Build complete: {total} solves, {build_time:.1f}s, {raw_mb:.0f} MB (float32)")
+
         np.savez_compressed(
             out_path,
-            G=np.zeros((1, 1, nrow, ncol), dtype=np.float32),
+            G=G_store,
             h_base=h_base.astype(np.float32),
-            x_grid=np.array([50.0], dtype=np.float32),
-            y_grid=np.array([50.0], dtype=np.float32),
+            x_grid=x_grid.astype(np.float32),
+            y_grid=y_grid.astype(np.float32),
             K=np.float32(K),
             nrow=np.int32(nrow),
             ncol=np.int32(ncol),
-            n_wells=np.int32(0),
+            n_wells=np.int32(1),
             envtype=np.array(envtype),
-            n_grid=np.int32(1),
+            n_grid=np.int32(n_grid),
         )
         final_mb = out_path.stat().st_size / 1e6
-        print(f"  Saved: {out_path} ({final_mb:.2f} MB)")
+        print(f"  Saved: {out_path} ({final_mb:.1f} MB compressed)")
         return out_path
 
     # Determine grid bounds from well positions
