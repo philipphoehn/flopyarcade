@@ -737,18 +737,34 @@ class TestArcade:
             arcade._setup_env(None, '1s-d', 42)
             mock_flopyenv.assert_called()
 
-    def test_setup_env_surrogate(self):
+    def test_setup_env_string_surrogate(self):
+        """A string surrogate name is routed through FloPyEnv(surrogate=...)."""
         mock_env = MagicMock()
 
         arcade = self.arcade_mod.FloPyArcade(
             agent=None, ENVTYPE='1s-d', NAGENTSTEPS=10,
             nRow=10, nCol=10, flagBlit=True,
-            surrogateSimulator='my_surrogate'
+            surrogateSimulator='greens'
+        )
+
+        with patch.object(self.arcade_mod, 'FloPyEnv', return_value=mock_env) as mock_flopyenv:
+            arcade._setup_env(None, '1s-d', None)
+            mock_flopyenv.assert_called_once()
+            assert mock_flopyenv.call_args.kwargs['surrogate'] == 'greens'
+
+    def test_setup_env_object_surrogate(self):
+        """A non-string surrogate object uses the legacy FloPyEnvSurrogate path."""
+        mock_env = MagicMock()
+
+        arcade = self.arcade_mod.FloPyArcade(
+            agent=None, ENVTYPE='1s-d', NAGENTSTEPS=10,
+            nRow=10, nCol=10, flagBlit=True,
+            surrogateSimulator=MagicMock()
         )
 
         with patch.object(self.arcade_mod, 'FloPyEnvSurrogate', return_value=mock_env) as mock_surrogate:
             arcade._setup_env(None, '1s-d', None)
-            mock_surrogate.assert_called()
+            mock_surrogate.assert_called_once()
 
     def test_setup_game(self):
         mock_env = MagicMock()

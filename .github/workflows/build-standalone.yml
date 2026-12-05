@@ -34,11 +34,7 @@ jobs:
 
       - name: Create entry wrapper
         run: |
-          cat > _entry.py << 'EOF'
-import sys
-from flopyarcade.play import main
-sys.exit(main())
-EOF
+          printf 'import sys\nfrom flopyarcade.play import main\nsys.exit(main())\n' > _entry.py
 
       - name: Build with PyInstaller
         run: |
@@ -101,12 +97,7 @@ EOF
       - name: Create entry wrapper
         shell: pwsh
         run: |
-          $content = @"
-import sys
-from flopyarcade.play import main
-sys.exit(main())
-"@
-          Set-Content -Path _entry.py -Value $content
+          Set-Content -Path _entry.py -Value "import sys`nfrom flopyarcade.play import main`nsys.exit(main())"
 
       - name: Build with PyInstaller
         shell: pwsh
@@ -167,11 +158,7 @@ sys.exit(main())
 
       - name: Create entry wrapper
         run: |
-          cat > _entry.py << 'EOF'
-import sys
-from flopyarcade.play import main
-sys.exit(main())
-EOF
+          printf 'import sys\nfrom flopyarcade.play import main\nsys.exit(main())\n' > _entry.py
 
       - name: Build with PyInstaller
         run: |
