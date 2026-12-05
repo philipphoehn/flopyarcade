@@ -1679,35 +1679,6 @@ class EnvBaseMixin:
                 break
         return lines
 
-    def _filterByTime(self, data):
-        """Filter particle data by time within the period length.
-
-        Args:
-            data (pandas.DataFrame): Particle data including 'time' column.
-
-        Returns:
-            pandas.Series: Boolean mask of valid data within periodLength.
-
-        Raises:
-            ValueError: If no data points are within periodLength.
-
-        """
-        valid = data['time'] <= self.periodLength
-        if not valid.any():
-            raise ValueError("No particle data within periodLength.")
-        return valid
-
-    def _appendTrajectories(self, data, valid):
-        """Append valid particle coordinates to trajectories.
-
-        Args:
-            data (pandas.DataFrame): Particle data.
-            valid (pandas.Series): Boolean mask for valid data points.
-
-        """
-        for coord in 'xyz':
-            self.trajectories[coord].append(data[coord][valid])
-
 
     def _sum_flows(self):
         """Sum pump and recharge flows from helper wells.
