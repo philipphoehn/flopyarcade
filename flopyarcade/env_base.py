@@ -1809,8 +1809,9 @@ class EnvBaseMixin:
             'nCol': self.nCol,
             'OBSPREP': self.OBSPREP,
             'initWithSolution': initWithSolution,
+            'surrogate': self.surrogate,
         }
-        self.__init__(env_config=env_config)
+        self.__init__(env_config=env_config, surrogate=self.surrogate)
         close()
 
     def _calculate_index(self, coord, delta, max_index):
