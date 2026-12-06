@@ -203,6 +203,9 @@ def make_env(**overrides):
         '_obs_hasher': hashlib.sha256(),
         'env_hash': '',
         'actionSpaceIndividual': ['up', 'down', 'left', 'right', 'Qup', 'Qdown'],
+        # _reset_other reads self.surrogate (added in the surrogate-passthrough
+        # fix); it is an instance attribute, so the spec'd mock needs it explicitly.
+        'surrogate': 'none',
     }
     defaults.update(overrides)
     for k, v in defaults.items():
