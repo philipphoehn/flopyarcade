@@ -11,3 +11,10 @@ flopyarcade/www/
 .coverage
 coverage.xml
 dqn_checkpoint/
+
+# build/run artifacts that must not be committed
+BRANCH_ANALYSIS/
+HANDOFF_*.md
+benchmark_results_*.json
+flopyarcade/mfsim.lst
+flopyarcade/mfsim.stdout
