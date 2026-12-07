@@ -18,3 +18,7 @@ HANDOFF_*.md
 benchmark_results_*.json
 flopyarcade/mfsim.lst
 flopyarcade/mfsim.stdout
+
+# Agent Zero project state (local-only, must never be tracked)
+.a0proj/
+.agent_state/
