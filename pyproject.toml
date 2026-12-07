@@ -91,3 +91,18 @@ exclude = ["BRANCH_ANALYSIS*", "mac-build*", "tools*", "examples*", "docs*"]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
 ]
+
+# migrated from the removed .coveragerc so coverage behaviour is unchanged
+[tool.coverage.run]
+source = ["flopyarcade"]
+parallel = false
+data_file = ".coverage"
+omit = [
+    "*/tests/*",
+    "*/test_*",
+    "*/__pycache__/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
