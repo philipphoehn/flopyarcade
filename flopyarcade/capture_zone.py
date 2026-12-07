@@ -1,23 +1,23 @@
-"""A5: K-region abstraction — generalise helper wells into formal capture zones.
+"""A5: capture zone abstraction — generalise helper wells into formal capture zones.
 
 The existing ENVTYPE 4/5 environments use helper wells identified by
 ``wellX{i}`, ``wellY{i}`, ``wellZ{i}`, ``wellQ{i}`` dict keys. This module
 provides a clean, reusable abstraction:
 
-* **KRegion** — a single capture zone (position, radius, flow rate, label).
-* **KRegionManager** — a collection of KRegions with spatial queries,
+* **CaptureZone** — a single capture zone (position, radius, flow rate, label).
+* **CaptureZoneManager** — a collection of CaptureZones with spatial queries,
   reward aggregation, and serialization.
 
-The abstraction is backward-compatible: a single KRegion with ``n=1``
+The abstraction is backward-compatible: a single CaptureZone with ``n=1``
 reproduces the single-well behaviour, and the manager can wrap the
 existing ``helperWells`` dict without modification.
 
 Usage::
 
-    from flopyarcade.k_region import KRegion, KRegionManager
+    from flopyarcade.capture_zone import CaptureZone, CaptureZoneManager
 
-    mgr = KRegionManager()
-    mgr.add_region(KRegion(
+    mgr = CaptureZoneManager()
+    mgr.add_region(CaptureZone(
         label="helper1",
         position=(160.0, 320.0, 20.0),
         radius=2.0,
@@ -41,11 +41,11 @@ from typing import Dict, List, Optional, Tuple
 
 
 # ---------------------------------------------------------------------------
-# Single K-region
+# Single capture zone
 # ---------------------------------------------------------------------------
 
 @dataclass
-class KRegion:
+class CaptureZone:
     """A single capture zone (generalised helper well).
 
     Attributes:
@@ -70,11 +70,11 @@ class KRegion:
     def __post_init__(self) -> None:
         if self.radius < 0:
             raise ValueError(
-                f"KRegion '{self.label}': radius must be >= 0, got {self.radius}"
+                f"CaptureZone '{self.label}': radius must be >= 0, got {self.radius}"
             )
         if len(self.position) != 3:
             raise ValueError(
-                f"KRegion '{self.label}': position must be (x, y, z), got {self.position}"
+                f"CaptureZone '{self.label}': position must be (x, y, z), got {self.position}"
             )
 
     # -- Spatial queries --
@@ -124,27 +124,27 @@ class KRegion:
 
     def __repr__(self) -> str:
         return (
-            f"KRegion(label='{self.label}', "
+            f"CaptureZone(label='{self.label}', "
             f"pos={tuple(round(v, 2) for v in self.position)}, "
             f"r={self.radius}, Q={self.flow_rate})"
         )
 
 
 # ---------------------------------------------------------------------------
-# KRegionManager
+# CaptureZoneManager
 # ---------------------------------------------------------------------------
 
-class KRegionManager:
-    """Manages a collection of KRegions for a single environment instance.
+class CaptureZoneManager:
+    """Manages a collection of CaptureZones for a single environment instance.
 
     Provides spatial queries, reward aggregation, and serialization.
     Designed to wrap or replace the legacy ``helperWells`` dict pattern.
 
     Example::
 
-        mgr = KRegionManager()
-        mgr.add_region(KRegion(label="main", position=(80, 320, 20), radius=sqrt(8)))
-        mgr.add_region(KRegion(label="helper1", position=(160, 200, 20), radius=2.0))
+        mgr = CaptureZoneManager()
+        mgr.add_region(CaptureZone(label="main", position=(80, 320, 20), radius=sqrt(8)))
+        mgr.add_region(CaptureZone(label="helper1", position=(160, 200, 20), radius=2.0))
 
         # Which region does this particle belong to?
         region = mgr.nearest_region((80, 321, 20))
@@ -155,57 +155,57 @@ class KRegionManager:
     """
 
     def __init__(self) -> None:
-        self._regions: List[KRegion] = []
+        self._regions: List[CaptureZone] = []
         self._labels: Dict[str, int] = {}  # label → index
 
     # -- Adding / removing --
 
-    def add_region(self, region: KRegion) -> None:
-        """Add a KRegion.
+    def add_region(self, region: CaptureZone) -> None:
+        """Add a CaptureZone.
 
         Raises:
             ValueError: If a region with the same label already exists.
         """
         if region.label in self._labels:
             raise ValueError(
-                f"KRegion with label '{region.label}' already exists"
+                f"CaptureZone with label '{region.label}' already exists"
             )
         self._regions.append(region)
         self._labels[region.label] = len(self._regions) - 1
 
-    def remove_region(self, label: str) -> KRegion:
+    def remove_region(self, label: str) -> CaptureZone:
         """Remove and return a region by label.
 
         Raises:
             KeyError: If label not found.
         """
         if label not in self._labels:
-            raise KeyError(f"KRegion '{label}' not found")
+            raise KeyError(f"CaptureZone '{label}' not found")
         idx = self._labels.pop(label)
         removed = self._regions.pop(idx)
         # Rebuild index map (cheap; region count is small)
         self._labels = {r.label: i for i, r in enumerate(self._regions)}
         return removed
 
-    def get(self, label: str) -> KRegion:
+    def get(self, label: str) -> CaptureZone:
         """Get a region by label.
 
         Raises:
             KeyError: If label not found.
         """
         if label not in self._labels:
-            raise KeyError(f"KRegion '{label}' not found")
+            raise KeyError(f"CaptureZone '{label}' not found")
         return self._regions[self._labels[label]]
 
     # -- Collection access --
 
     @property
-    def regions(self) -> List[KRegion]:
+    def regions(self) -> List[CaptureZone]:
         """All regions (including inactive)."""
         return list(self._regions)
 
     @property
-    def active_regions(self) -> List[KRegion]:
+    def active_regions(self) -> List[CaptureZone]:
         """Only active regions."""
         return [r for r in self._regions if r.active]
 
@@ -223,12 +223,12 @@ class KRegionManager:
 
     def nearest_region(
         self, point: Tuple[float, float, float]
-    ) -> Optional[KRegion]:
+    ) -> Optional[CaptureZone]:
         """Return the active region whose centre is closest to *point*.
 
         Returns None if no active regions exist.
         """
-        best: Optional[KRegion] = None
+        best: Optional[CaptureZone] = None
         best_dist = float("inf")
         for r in self.active_regions:
             d = r.distance(point)
@@ -239,7 +239,7 @@ class KRegionManager:
 
     def region_at(
         self, point: Tuple[float, float, float]
-    ) -> Optional[KRegion]:
+    ) -> Optional[CaptureZone]:
         """Return the first active region that contains *point*, or None.
 
         Iterates in insertion order; the first match wins.
@@ -251,7 +251,7 @@ class KRegionManager:
 
     def region_at_xy(
         self, point: Tuple[float, float, float]
-    ) -> Optional[KRegion]:
+    ) -> Optional[CaptureZone]:
         """Like :meth:`region_at` but ignores Z (XY projection)."""
         for r in self.active_regions:
             if r.in_xy(point):
@@ -260,7 +260,7 @@ class KRegionManager:
 
     def all_containing(
         self, point: Tuple[float, float, float]
-    ) -> List[KRegion]:
+    ) -> List[CaptureZone]:
         """All active regions that contain *point."""
         return [r for r in self.active_regions if r.contains(point)]
 
@@ -319,8 +319,8 @@ class KRegionManager:
     @classmethod
     def from_helper_wells_dict(
         cls, helper_wells: dict, base_radius: float = 2.0
-    ) -> "KRegionManager":
-        """Build a KRegionManager from the legacy ``helperWells`` dict.
+    ) -> "CaptureZoneManager":
+        """Build a CaptureZoneManager from the legacy ``helperWells`` dict.
 
         Expected keys: ``wellX{i}`, ``wellY{i}`, ``wellZ{i}`, ``wellQ{i}``
         where *i* is 1-based.
@@ -330,7 +330,7 @@ class KRegionManager:
             base_radius: Default capture radius (from ``helperWellRadius``).
 
         Returns:
-            A new KRegionManager with one region per helper well.
+            A new CaptureZoneManager with one region per helper well.
         """
         mgr = cls()
         i = 1
@@ -342,7 +342,7 @@ class KRegionManager:
             )
             q = float(helper_wells.get(f"wellQ{i}", 0.0))
             mgr.add_region(
-                KRegion(
+                CaptureZone(
                     label=f"helper{i}",
                     position=pos,
                     radius=base_radius,
@@ -362,12 +362,12 @@ class KRegionManager:
         }
 
     @classmethod
-    def from_dict(cls, data: dict) -> "KRegionManager":
-        """Reconstruct a KRegionManager from :meth:`to_dict` output."""
+    def from_dict(cls, data: dict) -> "CaptureZoneManager":
+        """Reconstruct a CaptureZoneManager from :meth:`to_dict` output."""
         mgr = cls()
         for rd in data.get("regions", []):
             mgr.add_region(
-                KRegion(
+                CaptureZone(
                     label=rd["label"],
                     position=tuple(rd["position"]),  # type: ignore[arg-type]
                     radius=rd["radius"],
@@ -380,7 +380,7 @@ class KRegionManager:
 
     def __repr__(self) -> str:
         return (
-            f"KRegionManager(n={self.region_count}, "
+            f"CaptureZoneManager(n={self.region_count}, "
             f"active={len(self.active_regions)}, "
             f"labels={[r.label for r in self._regions]})"
         )
