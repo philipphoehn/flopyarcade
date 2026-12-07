@@ -192,7 +192,7 @@ def test(agent, env):
         axtemp = fig2.add_subplot(gs2[0:1, 0:1])
         axtemp.imshow(render_ai)
         axtemp.axis('off')
-        fig2.savefig('/home/phil/Downloads/tempimages/' + str(i).zfill(4) + '.png', dpi=DPI)
+        import pathlib; _out_dir = pathlib.Path.home() / 'Downloads' / 'tempimages'; _out_dir.mkdir(parents=True, exist_ok=True); fig2.savefig(str(_out_dir / (str(i).zfill(4) + '.png')), dpi=DPI)
         plt.close(fig2)
         '''
 
