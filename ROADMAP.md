@@ -57,7 +57,7 @@ The monolithic `flopyarcade.py` has been **split into focused modules**:
 | A1 | **Double-DQN**: target network for Q-predictions in `agent.py` | Very High | ✅ Merged (PR #40) |
 | A2 | **Novelty metric fix**: length-invariant score, stop below threshold, separate novelty-children vs elites | Very High | ✅ `novelty_fix.py` |
 | A3 | **ConvNet → full field**: feed head + velocity + pressure 2D arrays (not just sampled points) into Conv2D layers | High | ✅ `conv_field_input.py` |
-| A4 | **Multi-particle / particle swarm** per episode | High | ✅ `multi_particle.py` |
+| A4 | **Multi-particle demo environment** (single ENVTYPE for demonstration, NOT a separate reward/env system) | Medium | ❌ Idea — add one multi-particle ENVTYPE as demo |
 | A5 | **K-regions** (multiple capture zones / helper wells) | High | ✅ `env_config.py` + ENVTYPE 4/5 |
 | A6 | **Avoid keep-winning**: cap max distance, random boundary noise | High | ❌️ Discarded (2026-11-20): changes reward structure, breaks benchmark reproducibility |
 | A7 | **Hyperparameter optimisation** (Bayesian / Optuna / grid) | Med-High | ✅ `optuna_hp_search.py` (PR #79) |
@@ -265,7 +265,7 @@ Phase 3:
 #### `feat/env-hardening`
 | Task | Detail |
 |------|--------|
-| A4 | Multi-particle / particle swarm per episode |
+| A4 | Multi-particle demo environment (demo only, not a new env system) |
 | A5 | K-region abstraction (generalise helper wells) |
 | A6 | **Avoid keep-winning**: cap max distance, random boundary noise | High | ❌️ Discarded (2026-11-20): changes reward structure, breaks benchmark reproducibility |
 | A10 | Prevent protection-zone overlap |
