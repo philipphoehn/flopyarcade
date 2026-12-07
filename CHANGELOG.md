@@ -1,6 +1,17 @@
 # Changelog
 
-## [Unreleased] — fix/main-test-failures
+## [Unreleased] — fix/render-repaint-overlay
+
+### Fixed
+- **Canvas freeze in manual-control mode**: `renderUserInterAction()` never called `canvas.draw()` after `waitforbuttonpress()`, so the 2D window stayed on frame 0 forever. Added `canvas.draw()` + `canvas.flush_events()` per frame.
+- **Duplicate key_press_event connections**: `mpl_connect` was called every frame, stacking N callbacks. Guarded with `_key_press_connected` flag so it connects exactly once.
+- **O(n) Rectangle patches for inactive ibound cells**: `_plot_environment()` added one `Rectangle` artist per inactive cell (up to 10 000 on large grids) every frame. Replaced with a single masked `pcolormesh` QuadMesh overlay (O(1) artists).
+
+### Verification
+- Fast suite: **2420 passed, 1 skipped, 0 failed** (22.8 s)
+- Repaint tests: **6 passed** (0.47 s)
+
+## [Previous] — fix/main-test-failures
 
 ### Fixed
 - **CI pipeline dead gate**: `test.yml` triggered on `branches: [master]` but the repo uses `main`. CI never ran on PRs. Fixed to `branches: [main]`. (#140)

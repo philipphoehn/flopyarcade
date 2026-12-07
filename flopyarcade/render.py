@@ -376,21 +376,21 @@ class RenderMixin:
             x_coords, y_coords, heads_2d,
             shading='flat', alpha=1.0, zorder=2, cmap=colormaps['terrain']
         )
-        # Plot ibound boundary (masked cells) as black patches
+        # Plot ibound boundary (masked cells) as a single QuadMesh overlay
+        # (O(1) artists instead of O(nRow*nCol) Rectangle patches per frame)
         if hasattr(self, 'ibound'):
-            from matplotlib.patches import Rectangle
             ibound_arr = np.asarray(self.ibound)
             ibound_2d = ibound_arr[0] if ibound_arr.ndim == 3 else ibound_arr
-            for r in range(self.nRow):
-                for c in range(self.nCol):
-                    if ibound_2d[r, c] <= 0:
-                        x0 = self.minX + c * self.dCol
-                        y0 = self.minY + (self.nRow - 1 - r) * self.dRow
-                        rect = Rectangle(
-                            (x0, y0), self.dCol, self.dRow,
-                            facecolor='black', alpha=0.7, zorder=3
-                        )
-                        self.ax.add_patch(rect)
+            inactive_mask = ibound_2d <= 0
+            if inactive_mask.any():
+                overlay_data = np.ma.masked_where(~inactive_mask, np.zeros(inactive_mask.shape))
+                x_ov = np.linspace(self.minX, self.minX + self.extentX, self.nCol + 1)
+                y_ov = np.linspace(self.minY + self.extentY, self.minY, self.nRow + 1)
+                self.ax.pcolormesh(
+                    x_ov, y_ov, overlay_data,
+                    shading='flat', alpha=0.7, zorder=3,
+                    cmap=colormaps['gray'], vmin=0, vmax=1,
+                )
         self.renderWellSafetyZone(zorder=3)
         self.renderContourLines(n=30, zorder=4)
         self.renderIdealParticleTrajectory(zorder=5)
@@ -1157,9 +1157,15 @@ class RenderMixin:
         """
         if self.timeStep == 0:
             self.flagFromIPythonNotebook = 'ipykernel' in modules
-        self.fig.canvas.mpl_connect('key_press_event', self.captureKeyPress)
+        if not getattr(self, '_key_press_connected', False):
+            self.fig.canvas.mpl_connect('key_press_event', self.captureKeyPress)
+            self._key_press_connected = True
         show(block=False)
         waitforbuttonpress(timeout=self.MANUALCONTROLTIME)
+        # Repaint every frame: waitforbuttonpress only pumps events, it never
+        # redraws. Without this the canvas stays on frame 0 (the original bug).
+        self.fig.canvas.draw()
+        self.fig.canvas.flush_events()
 
     def renderSavePlot(self, dpi=120):
         """Save plot of the currently rendered timestep.
