@@ -58,7 +58,7 @@ The monolithic `flopyarcade.py` has been **split into focused modules**:
 | A2 | **Novelty metric fix**: length-invariant score, stop below threshold, separate novelty-children vs elites | Very High | ✅ `novelty_fix.py` |
 | A3 | **ConvNet → full field**: feed head + velocity + pressure 2D arrays (not just sampled points) into Conv2D layers | High | ✅ `conv_field_input.py` |
 | A4 | **Multi-particle demo environment** (single ENVTYPE for demonstration, NOT a separate reward/env system) | Medium | ❌ Idea — add one multi-particle ENVTYPE as demo |
-| A5 | **K-regions** (multiple capture zones / helper wells) | High | ✅ `env_config.py` + ENVTYPE 4/5 |
+| A5 | **Capture zones** (`CaptureZoneManager` — generalise helper wells into a proper abstraction) | High | ✅ `capture_zone.py` — branch `feat/a5-capture-zone` (47 tests) |
 | A5b | **Per-region hydraulic conductivity K** (distinct K tensor per capture/recharge zone, physically layered) | Medium | ❌ Idea — `feat/a5-per-region-k` branch exists (28 tests) |
 | A6 | **Avoid keep-winning**: cap max distance, random boundary noise | High | ❌️ Discarded (2026-11-20): changes reward structure, breaks benchmark reproducibility |
 | A6.1 | **Reward-preservation rule**: No idea may modify the reward structure of the 1–6 environment types (1s-d through 6r-c). The reward formula, penalty terms, and scoring logic are frozen to preserve reproducibility of all pre-existing policy model benchmarks. New reward modifications require explicit opt-in via a new envtype suffix. | Constraint | ✅ Active rule (2026-12-07) |
@@ -277,7 +277,7 @@ Phase 3:
 | C6 | Fix ENVTYPE 3 reward reset |
 | C8 | Test mesh resolution flexibility |
 
-**Deliverable:** New env types (multi-particle, K-region). All existing types still pass tests.
+**Deliverable:** New env types (multi-particle, capture zones). All existing types still pass tests.
 
 ---
 
@@ -348,7 +348,7 @@ Phase 3:
 |------|------|--------|--------|------|
 | 1 | Double-DQN + reward unification | `feat/double-dqn` | S | Immediate agent quality lift |
 | 2 | Novelty metric fix | `feat/novelty-fix` | M | Unlocks reliable neuroevolution |
-| 3 | Env hardening (multi-particle, K-region) | `feat/env-hardening` | M | Richer game, more realistic |
+| 3 | Env hardening (multi-particle, capture zones) | `feat/env-hardening` | M | Richer game, more realistic |
 | 4 | ConvNet full-field input | `feat/convnet-field` | M | State-of-the-art RL path |
 | 5 | ~~Matplotlib blitting~~ (B6 ✅ merged) + ~~smooth trajectory~~ (B1 ✅ merged) | — | S | ✅ Done (2026-11-15) |
 
