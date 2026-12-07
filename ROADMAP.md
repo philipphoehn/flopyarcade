@@ -59,7 +59,9 @@ The monolithic `flopyarcade.py` has been **split into focused modules**:
 | A3 | **ConvNet → full field**: feed head + velocity + pressure 2D arrays (not just sampled points) into Conv2D layers | High | ✅ `conv_field_input.py` |
 | A4 | **Multi-particle demo environment** (single ENVTYPE for demonstration, NOT a separate reward/env system) | Medium | ❌ Idea — add one multi-particle ENVTYPE as demo |
 | A5 | **K-regions** (multiple capture zones / helper wells) | High | ✅ `env_config.py` + ENVTYPE 4/5 |
+| A5b | **Per-region hydraulic conductivity K** (distinct K tensor per capture/recharge zone, physically layered) | Medium | ❌ Idea — `feat/a5-per-region-k` branch exists (28 tests) |
 | A6 | **Avoid keep-winning**: cap max distance, random boundary noise | High | ❌️ Discarded (2026-11-20): changes reward structure, breaks benchmark reproducibility |
+| A6.1 | **Reward-preservation rule**: No idea may modify the reward structure of the 1–6 environment types (1s-d through 6r-c). The reward formula, penalty terms, and scoring logic are frozen to preserve reproducibility of all pre-existing policy model benchmarks. New reward modifications require explicit opt-in via a new envtype suffix. | Constraint | ✅ Active rule (2026-12-07) |
 | A7 | **Hyperparameter optimisation** (Bayesian / Optuna / grid) | Med-High | ✅ `optuna_hp_search.py` (PR #79) |
 | A8 | **Reward scaling 0→1** across all env types (unify with cost mode) | Med-High | ✅ `reward.py` unified |
 | A9 | **Combine multiple initial runs** → high-variability seed set | Med-High | ✅ `seed_diversity.py` |
@@ -266,8 +268,10 @@ Phase 3:
 | Task | Detail |
 |------|--------|
 | A4 | Multi-particle demo environment (demo only, not a new env system) |
-| A5 | K-region abstraction (generalise helper wells) |
+| A5 | Capture-zone abstraction (generalise helper wells) |
+| A5b | Per-region hydraulic conductivity K (physics enhancement) |
 | A6 | **Avoid keep-winning**: cap max distance, random boundary noise | High | ❌️ Discarded (2026-11-20): changes reward structure, breaks benchmark reproducibility |
+| A6.1 | **Reward-preservation rule**: No idea may modify the reward structure of the 1–6 environment types (1s-d through 6r-c). The reward formula, penalty terms, and scoring logic are frozen to preserve reproducibility of all pre-existing policy model benchmarks. New reward modifications require explicit opt-in via a new envtype suffix. | Constraint | ✅ Active rule (2026-12-07) |
 | A10 | Prevent protection-zone overlap |
 | C5 | Verify MODFLOW convergence flag |
 | C6 | Fix ENVTYPE 3 reward reset |
