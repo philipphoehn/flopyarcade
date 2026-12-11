@@ -65,7 +65,7 @@ jobs:
             --clobber --name "FloPyArcadePlay-macos-arm64"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flopyarcade-macos-arm64
           path: dist/FloPyArcadePlay
@@ -129,7 +129,7 @@ jobs:
           gh release upload "$TAG" dist/FloPyArcadePlay.exe --clobber --name "FloPyArcadePlay-windows-x86_64.exe"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flopyarcade-windows-x86_64
           path: dist/FloPyArcadePlay.exe
@@ -189,7 +189,7 @@ jobs:
             --clobber --name "FloPyArcadePlay-linux-x86_64"
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flopyarcade-linux-x86_64
           path: dist/FloPyArcadePlay
