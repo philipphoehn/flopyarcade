@@ -18,7 +18,7 @@ _MOCKED_NAMES = [
     'flopy.mf6.modflow.mfgwfwel', 'flopy.mf6.utils', 'flopy.mf6.utils.binarygrid_util',
     'flopy.modpath', 'flopy.plot', 'flopy.utils', 'flopy.utils.binaryfile',
     'gymnasium', 'imageio', 'joblib',
-    'pathos', 'pathos.multiprocessing', 'pathos.helpers', 'pathos.pools',
+    'multiprocessing', 'multiprocessing.dummy',
     'xmipy',
     'tensorflow', 'tensorflow.keras', 'tensorflow.keras.initializers',
     'tensorflow.keras.layers', 'tensorflow.keras.models',
@@ -47,9 +47,6 @@ for name in _MOCKED_NAMES:
         _mk(name)
 
 # Special sub-attributes needed by render.py
-sys.modules['pathos.helpers'].mp = MagicMock()
-sys.modules['pathos.helpers'].mp.context = MagicMock()
-sys.modules['pathos.helpers'].mp.context._force_start_method = MagicMock()
 if 'IPython' not in _saved_modules:
     sys.modules['IPython'].version_info = (8, 25, 0)
 

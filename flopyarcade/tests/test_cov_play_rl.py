@@ -593,16 +593,11 @@ class TestArcade:
         gym_mock = MagicMock()
         tf_mock = MagicMock()
         mpl_mock = MagicMock()
-        pathos_mock = MagicMock()
-        pathos_mock.helpers = MagicMock()
-        pathos_mock.helpers.mp = MagicMock()
-        pathos_mock.helpers.mp.context = MagicMock()
-        pathos_mock.helpers.mp.context._force_start_method = MagicMock()
-        pathos_mock.multiprocessing = MagicMock()
-        pathos_mock.multiprocessing.cpu_count = MagicMock(return_value=4)
-        pathos_mock.multiprocessing.Pool = MagicMock()
-        pathos_mock.pools = MagicMock()
-        pathos_mock.pools._ThreadPool = MagicMock()
+        mp_mock = MagicMock()
+        mp_mock.cpu_count = MagicMock(return_value=4)
+        mp_mock.Pool = MagicMock()
+        mp_mock.dummy = MagicMock()
+        mp_mock.dummy.Pool = MagicMock()
 
         flopyarcade_pkg_mock = MagicMock()
         flopyarcade_pkg_mock.FloPyEnv = MagicMock()
@@ -643,10 +638,10 @@ class TestArcade:
             'matplotlib.colors': mpl_mock.colors,
             'matplotlib.transforms': mpl_mock.transforms,
             'matplotlib.text': mpl_mock.text,
-            'pathos': pathos_mock,
-            'pathos.helpers': pathos_mock.helpers,
-            'pathos.multiprocessing': pathos_mock.multiprocessing,
-            'pathos.pools': pathos_mock.pools,
+            'multiprocessing': mp_mock,
+            'multiprocessing.dummy': mp_mock.dummy,
+            
+            
             'xmipy': MagicMock(XmiWrapper=MagicMock()),
             'tqdm': MagicMock(tqdm=MagicMock()),
             'imageio': MagicMock(get_writer=MagicMock(), imread=MagicMock()),

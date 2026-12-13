@@ -54,6 +54,9 @@ from matplotlib import colormaps
 # from matplotlib.colormaps import get_cmap
 # from matplotlib.cm import get_cmap
 from matplotlib.colors import ListedColormap
+import logging as _logging
+_logger = _logging.getLogger('matplotlib.axes._axes')
+_logger.setLevel(_logging.CRITICAL)  # suppress 'Ignoring fixed y limits' spam
 from matplotlib.pyplot import Circle, close, figure, pause, show
 from matplotlib.pyplot import imsave
 from matplotlib.pyplot import get_current_fig_manager
@@ -108,14 +111,6 @@ from collections import deque, defaultdict
 from datetime import datetime
 from gc import collect as garbageCollect
 from itertools import count, repeat
-from pathos.multiprocessing import cpu_count
-from pathos import helpers as pathosHelpers
-# from multiprocessing import Pool as Pool
-# from pathos.pools import _ProcessPool as Pool
-# from pathos.pools import ProcessPool as Pool
-# from pathos.pools import ParallelPool as Pool
-from pathos.multiprocessing import Pool as Pool
-from pathos.pools import _ThreadPool as ThreadPool
 from pickle import dump, load
 from tensorflow.keras.initializers import glorot_uniform, glorot_normal, random_uniform, random_normal
 from tensorflow.keras.layers import Activation, BatchNormalization, Conv2D, Dense
@@ -138,10 +133,6 @@ from uuid import uuid4
 from tempfile import TemporaryDirectory
 from tempfile import NamedTemporaryFile
 
-# avoiding freeze issues on Linux when loading Tensorflow model
-# https://github.com/keras-team/keras/issues/9964
-# https://stackoverflow.com/questions/40615795/pathos-enforce-spawning-on-linux
-pathosHelpers.mp.context._force_start_method('spawn')
 
 # to avoid thread erros
 # https://stackoverflow.com/questions/52839758/matplotlib-and-runtimeerror-main-thread-is-not-in-main-loop
@@ -1161,11 +1152,11 @@ class RenderMixin:
             self.fig.canvas.mpl_connect('key_press_event', self.captureKeyPress)
             self._key_press_connected = True
         show(block=False)
-        waitforbuttonpress(timeout=self.MANUALCONTROLTIME)
-        # Repaint every frame: waitforbuttonpress only pumps events, it never
-        # redraws. Without this the canvas stays on frame 0 (the original bug).
+        # Draw the current frame BEFORE waiting so the user sees it during the wait.
+        # Without this the canvas buffer still holds the previous (stale) frame.
         self.fig.canvas.draw()
         self.fig.canvas.flush_events()
+        waitforbuttonpress(timeout=self.MANUALCONTROLTIME)
 
     def renderSavePlot(self, dpi=120):
         """Save plot of the currently rendered timestep.

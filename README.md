@@ -107,6 +107,7 @@ flowchart LR
 
 ```
 flopyarcade/                        # CORE — Gymnasium environments
+├── _core.py                        # Shared import bundle (deduplicated)
 ├── flopyarcade.py                  # FloPyEnv (Gymnasium API)
 ├── env_base.py                     # Environment base class & abstractions
 ├── env_config.py                   # Env-type parsing, grid setup, well placement
@@ -114,22 +115,47 @@ flopyarcade/                        # CORE — Gymnasium environments
 ├── arcade.py                       # Game loop & scoring
 ├── play.py                         # Manual / AI-controlled play entry point
 ├── play3d.py                       # 3D play entry point
+├── play_split.py                   # Split-screen 2-player play
+├── play_againstai.py               # Human vs AI play
 ├── render.py                       # 2D matplotlib rendering
 ├── render3d.py                     # 3D pyrender rendering (cinematic theme)
 ├── reward.py                       # Reward computation
+├── reward_decomp.py                # Reward decomposition utilities
 ├── observations.py                 # Observation vector assembly
 ├── actions.py                      # Action space dispatch
+├── constrained_mdp.py              # Constrained MDP / safe-RL layer
 ├── modflow_runner.py               # MODFLOW 2005 / MP6 subprocess management
 ├── modpath_runner.py               # MODPATH 6 particle tracking
+├── mf6_mp7_runner.py               # MODFLOW 6 + MF7 runner
+├── mf6_prt_runner.py               # MODFLOW 6 + PRT runner
+├── direct_solver.py                # Direct NPSolver backend
+├── numba_solver.py                 # Numba-accelerated solver
+├── gnn_mesh.py                     # Graph neural network on MODFLOW mesh
+├── multi_particle.py               # Multi-particle / particle swarm
+├── reactive_transport.py           # Reactive transport coupling
+├── heterogeneous_aquifer.py        # Heterogeneous aquifer generation
+├── island_model.py                 # Neuroevolution island model
+├── maml_reward.py                  # Meta-learning (MAML) reward adaptation
+├── mc_dropout.py                   # MC-dropout uncertainty quantification
+├── novelty_fix.py                  # Novelty search length-invariance fix
+├── overlap_prevention.py           # Protection-zone overlap prevention
+├── surrogates/                     # Green's-function surrogate tables
+│   ├── data/                       #   Pre-computed .npz lookup tables
+│   ├── greens_build.py             #   Table builder
+│   ├── greens_lookup.py            #   Table lookup engine
+│   ├── greens_predict.py           #   Prediction wrapper
+│   └── surrogate_boost.py          #   Surrogate boost utilities
 ├── simulators/                     # Bundled MODFLOW / MP6 binaries (per-OS)
-├── models/                         # Trained policy checkpoints
 ├── examples/                       # Training scripts & benchmark assets
 │   ├── train_rllib_apexdqn.py      # Ray RLlib APExDQN trainer
 │   ├── train_rllib_ppo.py          # Ray RLlib PPO trainer
 │   ├── train_rllib_appo.py         # Ray RLlib APPO trainer
 │   ├── train_rllib_impala.py       # Ray RLlib IMPALA trainer
+│   ├── train_rllib_es.py           # Ray RLlib Evolution Strategies
 │   ├── train_dqn.py                # Classic Double DQN trainer
 │   ├── train_neuroevolution.py     # Genetic / novelty-search trainer
+│   ├── train_cmaes.py              # CMA-ES trainer
+│   ├── train_evotorch.py           # EvoTorch trainer
 │   └── images/                     # GIFs, notebooks, benchmark images
 └── tests/                          # pytest suite (fast + slow tiers)
 ```
