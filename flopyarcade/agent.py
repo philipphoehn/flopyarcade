@@ -99,14 +99,10 @@ from collections import deque, defaultdict
 from datetime import datetime
 from gc import collect as garbageCollect
 from itertools import count, repeat
-from pathos.multiprocessing import cpu_count
-from pathos import helpers as pathosHelpers
-# from multiprocessing import Pool as Pool
-# from pathos.pools import _ProcessPool as Pool
-# from pathos.pools import ProcessPool as Pool
-# from pathos.pools import ParallelPool as Pool
-from pathos.multiprocessing import Pool as Pool
-from pathos.pools import _ThreadPool as ThreadPool
+from multiprocessing import cpu_count
+import multiprocessing
+from multiprocessing import Pool as Pool
+from multiprocessing.dummy import Pool as ThreadPool
 from pickle import dump, load
 from tensorflow.keras.initializers import glorot_uniform, glorot_normal, random_uniform, random_normal
 from tensorflow.keras.layers import Activation, BatchNormalization, Conv2D, Dense
@@ -132,7 +128,7 @@ from tempfile import NamedTemporaryFile
 # avoiding freeze issues on Linux when loading Tensorflow model
 # https://github.com/keras-team/keras/issues/9964
 # https://stackoverflow.com/questions/40615795/pathos-enforce-spawning-on-linux
-pathosHelpers.mp.context._force_start_method('spawn')
+pass  # handled in _core.py
 
 # to avoid thread erros
 # https://stackoverflow.com/questions/52839758/matplotlib-and-runtimeerror-main-thread-is-not-in-main-loop
@@ -1888,7 +1884,7 @@ class FloPyAgent:
             p.terminate()
 
         if sharedDict != None:
-            with pathosHelpers.mp.Manager() as manager:
+            with multiprocessing.Manager() as manager:
                 sharedMgrDict = manager.dict()
                 # https://stackoverflow.com/questions/35353934/python-manager-dict-is-very-slow-compared-to-regular-dict
                 sharedMgrDict.update(sharedDict)
@@ -1901,8 +1897,8 @@ class FloPyAgent:
             # https://stackoverflow.com/questions/64222805/how-to-pass-2d-array-as-multiprocessing-array-to-multiprocessing-pool
             # https://stackoverflow.com/questions/1675766/combine-pool-map-with-shared-memory-array-in-python-multiprocessing/58208695#58208695
             # https://stackoverflow.com/questions/11652288/slower-execution-with-python-multiprocessing
-            arr = pathosHelpers.mp.Array('d', sharedArr.flatten(), lock=False)
-            arr_lock = pathosHelpers.mp.Lock()
+            arr = multiprocessing.Array('d', sharedArr.flatten(), lock=False)
+            arr_lock = multiprocessing.Lock()
             shape_ = shape(sharedArr)
             with Pool(processes=parallelProcesses, initializer=self.init_arr, initargs=(arr, arr_lock, shape_)) as p:
                 input_ = zip(chunk, repeat(sharedDict, len(chunk)))
@@ -1937,7 +1933,7 @@ class FloPyAgent:
             p.terminate()
 
         if sharedDict != None:
-            with pathosHelpers.mp.Manager() as manager:
+            with multiprocessing.Manager() as manager:
                 sharedMgrDict = manager.dict()
                 # https://stackoverflow.com/questions/35353934/python-manager-dict-is-very-slow-compared-to-regular-dict
                 sharedMgrDict.update(sharedDict)
@@ -1950,8 +1946,8 @@ class FloPyAgent:
             # https://stackoverflow.com/questions/64222805/how-to-pass-2d-array-as-multiprocessing-array-to-multiprocessing-pool
             # https://stackoverflow.com/questions/1675766/combine-pool-map-with-shared-memory-array-in-python-multiprocessing/58208695#58208695
             # https://stackoverflow.com/questions/11652288/slower-execution-with-python-multiprocessing
-            arr = pathosHelpers.mp.Array('d', sharedArr.flatten(), lock=False)
-            arr_lock = pathosHelpers.mp.Lock()
+            arr = multiprocessing.Array('d', sharedArr.flatten(), lock=False)
+            arr_lock = multiprocessing.Lock()
             shape_ = shape(sharedArr)
             with Pool(processes=parallelProcesses, initializer=self.init_arr, initargs=(arr, arr_lock, shape_)) as p:
                 input_ = zip(chunk, repeat(sharedDict, len(chunk)))
