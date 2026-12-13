@@ -27,7 +27,7 @@ _MOCKED_NAMES = [
     'matplotlib.cm', 'matplotlib.artist',
     'imageio', 'joblib', 'xmipy',
     'IPython', 'IPython.display', 'tqdm',
-    'gymnasium', 'pathos', 'pathos.multiprocessing', 'pathos.pools', 'pathos.helpers',
+    'gymnasium', 'multiprocessing', 'multiprocessing.dummy',
     'tensorflow', 'tensorflow.keras', 'tensorflow.keras.initializers',
     'tensorflow.keras.layers', 'tensorflow.keras.models',
     'tensorflow.keras.optimizers', 'tensorflow.keras.random',
@@ -78,13 +78,14 @@ mock_gym = MagicMock()
 mock_gym.spaces = MagicMock()
 sys.modules.setdefault('gymnasium', mock_gym)
 
-mock_pathos = MagicMock()
-mock_pathos.multiprocessing = MagicMock()
-mock_pathos.multiprocessing.cpu_count = MagicMock(return_value=4)
-mock_pathos.helpers = MagicMock()
-mock_pathos.pools = MagicMock()
-for mod_name in ['pathos', 'pathos.multiprocessing', 'pathos.pools', 'pathos.helpers']:
-    sys.modules.setdefault(mod_name, mock_pathos if mod_name == 'pathos' else getattr(mock_pathos, mod_name.split('.')[-1], MagicMock()))
+mock_mp = MagicMock()
+mock_mp.cpu_count = MagicMock(return_value=4)
+mock_mp.Pool = MagicMock()
+mock_mp.Manager = MagicMock()
+mock_mp.Array = MagicMock()
+mock_mp.Lock = MagicMock()
+for mod_name in ['multiprocessing', 'multiprocessing.dummy']:
+    sys.modules.setdefault(mod_name, mock_mp if mod_name == 'multiprocessing' else MagicMock())
 
 mock_tf = MagicMock()
 mock_tf.keras = MagicMock()

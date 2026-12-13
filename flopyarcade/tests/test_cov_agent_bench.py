@@ -1971,8 +1971,8 @@ class TestMultiprocessChunksSharedDict:
         a = make_agent(
             envSettings={'NAGENTSPARALLEL': 2},
         )
-        with patch('flopyarcade.agent.pathosHelpers') as mock_pathos:
-            mock_manager = mock_pathos.mp.Manager.return_value.__enter__.return_value
+        with patch('flopyarcade.agent.multiprocessing') as mock_mp:
+            mock_manager = mock_mp.Manager.return_value.__enter__.return_value
             mock_pool = mock_manager.Pool.return_value.__enter__.return_value
             mock_pool.starmap.return_value = [1, 2]
             result = a.multiprocessChunks(lambda x, d: x, [1, 2], sharedDict={'k': 'v'})
@@ -1984,7 +1984,7 @@ class TestMultiprocessChunksSharedArr:
         a = make_agent(
             envSettings={'NAGENTSPARALLEL': 2},
         )
-        with patch('flopyarcade.agent.pathosHelpers') as mock_pathos:
+        with patch('flopyarcade.agent.multiprocessing') as mock_mp:
             with patch('flopyarcade.agent.Pool') as MockPool:
                 p = MockPool.return_value.__enter__.return_value
                 p.starmap.return_value = [1, 2]
@@ -2037,8 +2037,8 @@ class TestMultiprocessChunksOld:
 
     def test_shared_dict(self):
         a = make_agent(envSettings={'NAGENTSPARALLEL': 2})
-        with patch('flopyarcade.agent.pathosHelpers') as mock_ph:
-            mock_mgr = mock_ph.mp.Manager.return_value.__enter__.return_value
+        with patch('flopyarcade.agent.multiprocessing') as mock_ph:
+            mock_mgr = mock_ph.Manager.return_value.__enter__.return_value
             mock_mgr.dict.return_value = {'k': 'v'}
             mock_pool = mock_mgr.Pool.return_value.__enter__.return_value
             mock_pool.starmap.return_value = [1, 2]
@@ -2047,7 +2047,7 @@ class TestMultiprocessChunksOld:
 
     def test_shared_arr(self):
         a = make_agent(envSettings={'NAGENTSPARALLEL': 2})
-        with patch('flopyarcade.agent.pathosHelpers') as mock_ph:
+        with patch('flopyarcade.agent.multiprocessing') as mock_ph:
             with patch('flopyarcade.agent.Pool') as MockPool:
                 p = MockPool.return_value.__enter__.return_value
                 p.starmap.return_value = [1, 2]

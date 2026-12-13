@@ -74,17 +74,15 @@ getLogger('tensorflow').setLevel(FATAL)
 getLogger('flopy').setLevel(FATAL)
 logger = getLogger(__name__)
 
-warnings.filterwarnings("ignore")
-
 # additional imports for agents
 from collections import deque, defaultdict
 from datetime import datetime
 from gc import collect as garbageCollect
 from itertools import count, repeat
-from pathos.multiprocessing import cpu_count
-from pathos import helpers as pathosHelpers
-from pathos.multiprocessing import Pool as Pool
-from pathos.pools import _ThreadPool as ThreadPool
+from multiprocessing import cpu_count
+from multiprocessing import Pool as Pool
+from multiprocessing.dummy import Pool as ThreadPool
+import multiprocessing as _mp
 from pickle import dump, load
 from random import sample as randomSample, seed as randomSeed
 from random import shuffle
@@ -95,4 +93,7 @@ from tempfile import TemporaryDirectory
 from tempfile import NamedTemporaryFile
 
 # avoiding freeze issues on Linux when loading Tensorflow model
-pathosHelpers.mp.context._force_start_method('spawn')
+try:
+    _mp.set_start_method('spawn', force=True)
+except RuntimeError:
+    pass  # already set
