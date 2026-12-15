@@ -57,6 +57,8 @@ from matplotlib.colors import ListedColormap
 import logging as _logging
 _logger = _logging.getLogger('matplotlib.axes._axes')
 _logger.setLevel(_logging.CRITICAL)  # suppress 'Ignoring fixed y limits' spam
+_logger2 = _logging.getLogger('matplotlib.axes._base')
+_logger2.setLevel(_logging.CRITICAL)  # matplotlib >=3.11 emits from _base
 from matplotlib.pyplot import Circle, close, figure, pause, show
 from matplotlib.pyplot import imsave
 from matplotlib.pyplot import get_current_fig_manager
@@ -160,9 +162,9 @@ class RenderMixin:
         return_figure = (mode == 'rgb_array') or self.SAVEPLOT
 
         if self.ENVTYPE == '0s-c':
-            self.render_envtype_0s_c(return_figure, mode, dpi)
+            return self.render_envtype_0s_c(return_figure, mode, dpi)
         else:
-            self.render_envtype_other(return_figure, dpi)
+            return self.render_envtype_other(return_figure, dpi)
 
     def fig_to_rgb_array(self, fig):
         """Convert a Matplotlib figure canvas to an RGB numpy array.
@@ -174,9 +176,16 @@ class RenderMixin:
             numpy.ndarray: RGB array of the figure image.
 
         """
+        # Ensure we have an Agg canvas for pixel export (works in headless mode)
+        if not hasattr(fig.canvas, 'tostring_argb'):
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+            fig.canvas = FigureCanvasAgg(fig)
         fig.canvas.draw()
-        data = fig.canvas.tostring_argb()
-        # data = fig.canvas.tostring_rgb()
+        if hasattr(fig.canvas, 'tostring_argb'):
+            data = fig.canvas.tostring_argb()
+        else:
+            buf = fig.canvas.buffer_rgba()
+            data = buf.tostring()
         width, height = fig.canvas.get_width_height()
         return copy(frombuffer(data, dtype=uint8).reshape(height, width, 4))
 
@@ -355,6 +364,13 @@ class RenderMixin:
             self (object): The instance containing environment and plotting data.
         
         """
+        # Clear axes for each frame to prevent artist accumulation
+        # (critical for rgb_array mode where renderClearAxes is not called by _handle_display_mode)
+        if self.timeStep > 0:
+            self.clear_axis(self.ax)
+            self.clear_axis(self.ax2)
+            if hasattr(self, 'ax3'):
+                self.clear_axis(self.ax3)
         # Plot head array directly on self.ax using pcolormesh
         # (avoids PlotMapView creating a separate figure which breaks blitting)
         heads_raw = np.asarray(self.heads, dtype=np.float64)
@@ -363,9 +379,18 @@ class RenderMixin:
         x_coords = np.linspace(self.minX, self.minX + self.extentX, self.nCol + 1)
         # Row 0 (north) at TOP, matching well/particle display convention
         y_coords = np.linspace(self.minY + self.extentY, self.minY, self.nRow + 1)
+        # Use narrow color range so small head changes (0.5-1 m) are visually distinct
+        # Fixed color range: makes 0.5m head changes clearly visible
+        # (auto-scale would normalize each frame to same visual range, hiding changes)
+        h_min = float(heads_2d.min()) if not heads_2d.mask.all() else 50.0
+        h_max = float(heads_2d.max()) if not heads_2d.mask.all() else 65.0
+        # Use a WIDE fixed range centered on the data so inter-frame changes show
+        cmin = h_min - 1.0
+        cmax = h_max + 1.0  # at least 0.3 m
         self.headsplot = self.ax.pcolormesh(
             x_coords, y_coords, heads_2d,
-            shading='flat', alpha=1.0, zorder=2, cmap=colormaps['terrain']
+            shading='flat', alpha=1.0, zorder=2, cmap=colormaps['terrain'],
+            vmin=cmin, vmax=cmax
         )
         # Plot ibound boundary (masked cells) as a single QuadMesh overlay
         # (O(1) artists instead of O(nRow*nCol) Rectangle patches per frame)
@@ -2384,9 +2409,19 @@ class RenderMixin:
                 Defaults to 1.
         
         """
+        renderer = getattr(fig.canvas, 'renderer', None)
+        if renderer is None:
+            # Agg/headless backends: no renderer until draw; try to create one
+            try:
+                fig.canvas.draw()
+            except Exception:
+                pass
+            renderer = getattr(fig.canvas, 'renderer', None)
+        if renderer is None:
+            return  # Cannot measure text without a renderer; skip adjustment
         fontsize = float(text.get_fontsize())
         while fontsize > 1:
-            text.draw(fig.canvas.renderer)
+            text.draw(renderer)
             bbox = text.get_window_extent().transformed(ax.transData.inverted())
             if self._fits_within_bounds(bbox, width, height, whratio):
                 break
@@ -2409,9 +2444,18 @@ class RenderMixin:
                 Defaults to 0.001.
         
         """
+        renderer = getattr(fig.canvas, 'renderer', None)
+        if renderer is None:
+            try:
+                fig.canvas.draw()
+            except Exception:
+                pass
+            renderer = getattr(fig.canvas, 'renderer', None)
+        if renderer is None:
+            return
         max_iter = 500
         for _ in range(max_iter):
-            text.draw(fig.canvas.renderer)
+            text.draw(renderer)
             bbox = text.get_window_extent().transformed(ax.transData.inverted())
             if (bbox.width * whratio > width) or (bbox.height / whratio > height):
                 break
