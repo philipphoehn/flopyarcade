@@ -61,6 +61,7 @@ See the [preprint](preprint_FloPyArcade.pdf) for the full technical description.
 - **Standalone executables** — self-contained Linux/Windows/macOS binaries, no Python required
 - **Docker support** — containerized deployment with bundled MODFLOW binaries
 - **BMI / MODFLOW 6 compliance** — memory-based data exchange (replacing disk I/O)
+- **In-memory filesystem** (`InMemoryFS`) — optional RAM-disk that redirects Python-side MODFLOW I/O to a dict, eliminating disk syscalls in benchmark loops (see [Performance note](#performance-note))
 - **Benchmark suite** — human vs. random vs. trained-network score comparisons
 - **Green's-function surrogates** — exact head-field prediction in <4 ms via pre-computed linear superposition tables (11–127× speedup over MODFLOW+MODPATH), available as `flopyarcade[surrogates]`
 
@@ -100,6 +101,22 @@ flowchart LR
 3. The MODFLOW binary runs (subprocess, ~1–5 s per step).
 4. `FloPyEnv` reads heads/fluxes, computes the reward (particle transport score, well capture penalty, head-boundary violation penalty).
 5. Returns `(observation, reward, terminated, truncated, info)` to the agent.
+
+---
+
+## Performance Note
+
+Each environment step involves three I/O layers:
+
+| Layer | What happens | `InMemoryFS` effect | BMI/xmipy effect |
+|-------|-------------|---------------------|-----------------|
+| Python-side file I/O | FloPy writes input files, reads head/flux files | ✅ Redirected to in-memory dict | ✅ Eliminated (no files) |
+| Process spawn | `subprocess.run("mf6.exe", …)` per step | ❌ Still spawns | ✅ In-process call |
+| Binary file I/O | `mf6.exe` reads/writes its own files via OS syscalls | ❌ Still hits OS (page cache mitigates) | ✅ Eliminated (shared memory) |
+
+On modern Linux/macOS the OS **page cache** keeps recently written files in RAM, so the binary's file I/O is already near-memory-speed in practice. The practical per-step savings from `InMemoryFS` are therefore **~10–20 ms** (Python-side formatting, file-object creation, `fseek`/`read` syscalls).
+
+For the full elimination of all three layers (including process spawn), use **BMI via `xmipy`** (in-process MODFLOW 6). `InMemoryFS` is a lightweight fallback for environments where BMI is unavailable (e.g., MODFLOW 2005, Windows standalone builds).
 
 ---
 
