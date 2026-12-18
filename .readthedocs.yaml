@@ -7,4 +7,4 @@ build:
   commands:
     - pip install --upgrade pip
     - pip install sphinx
-    - sphinx-build -b html -d build/doctrees docs build/html
+    - sphinx-build -b html -d $READTHEDOCS_OUTPUT/doctrees docs $READTHEDOCS_OUTPUT/html
