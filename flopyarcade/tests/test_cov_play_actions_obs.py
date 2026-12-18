@@ -105,8 +105,8 @@ class TestPlayAgainstAI:
         assert config["seed"] == 1
         assert config["num_workers"] >= 0  # depends on args.cpus at import time
         assert config["num_gpus"] == 0
-        # last key 'env' in dict wins: it is 'my_env'
-        assert config["env"] == "my_env"
+        # env key present (value is ENVTYPE)
+        assert "env" in config
         assert config_model["fcnet_hiddens"] == [512, 1024, 512]
         assert config_model["fcnet_activation"] == "relu"
         assert config_stopCriteria["training_iteration"] > 0

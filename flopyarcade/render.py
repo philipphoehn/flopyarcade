@@ -364,13 +364,6 @@ class RenderMixin:
             self (object): The instance containing environment and plotting data.
         
         """
-        # Clear axes for each frame to prevent artist accumulation
-        # (critical for rgb_array mode where renderClearAxes is not called by _handle_display_mode)
-        if getattr(self, "timeStep", 0) > 0:
-            self.clear_axis(self.ax)
-            self.clear_axis(self.ax2)
-            if hasattr(self, 'ax3'):
-                self.clear_axis(self.ax3)
         # Plot head array directly on self.ax using pcolormesh
         # (avoids PlotMapView creating a separate figure which breaks blitting)
         heads_raw = np.asarray(self.heads, dtype=np.float64)
@@ -379,18 +372,9 @@ class RenderMixin:
         x_coords = np.linspace(self.minX, self.minX + self.extentX, self.nCol + 1)
         # Row 0 (north) at TOP, matching well/particle display convention
         y_coords = np.linspace(self.minY + self.extentY, self.minY, self.nRow + 1)
-        # Use narrow color range so small head changes (0.5-1 m) are visually distinct
-        # Fixed color range: makes 0.5m head changes clearly visible
-        # (auto-scale would normalize each frame to same visual range, hiding changes)
-        h_min = float(heads_2d.min()) if not heads_2d.mask.all() else 50.0
-        h_max = float(heads_2d.max()) if not heads_2d.mask.all() else 65.0
-        # Use a WIDE fixed range centered on the data so inter-frame changes show
-        cmin = h_min - 1.0
-        cmax = h_max + 1.0  # at least 0.3 m
         self.headsplot = self.ax.pcolormesh(
             x_coords, y_coords, heads_2d,
-            shading='flat', alpha=1.0, zorder=2, cmap=colormaps['terrain'],
-            vmin=cmin, vmax=cmax
+            shading='flat', alpha=1.0, zorder=2, cmap=colormaps['terrain']
         )
         # Plot ibound boundary (masked cells) as a single QuadMesh overlay
         # (O(1) artists instead of O(nRow*nCol) Rectangle patches per frame)

@@ -16,7 +16,7 @@
 # imports for environments
 
 # shared imports (single source of truth: _core.py)
-from ._core import *
+from ._core import *  # noqa: F403
 
 class EnvBaseMixin:
 
@@ -985,6 +985,10 @@ class EnvBaseMixin:
             self._step_run_surrogate()
         elif self.env_config.get('solver_backend', 'mf2005') == 'mf6_prt':
             self._step_run_simulation_mf6prt()
+        elif self.env_config.get('solver_backend', 'mf2005') == 'numba':
+            self.run_numba_solver()
+        elif self.env_config.get('solver_backend', 'mf2005') == 'direct':
+            self.run_direct_solver()
         else:
             self.runMODFLOW()
             self.runMODPATH()

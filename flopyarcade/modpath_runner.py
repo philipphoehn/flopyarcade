@@ -400,9 +400,6 @@ class ModpathMixin:
         """
         if self.timeStep == 0:
             return self.minX, self.particleCoords[1]
-        if not self.trajectories['x']:
-            # Surrogate mode: trajectories not yet seeded; use live coords
-            return self.particleCoords[0], self.particleCoords[1]
         return (self.trajectories['x'][-1][-1],
                 self.trajectories['y'][-1][-1])
 

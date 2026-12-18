@@ -23,8 +23,10 @@ class TestBench:
         from flopyarcade.benchmark import load_keras_agent
         d=tempfile.mkdtemp()
         try:
-            with pytest.raises(FileNotFoundError): load_keras_agent(d)
-        finally: shutil.rmtree(d)
+            with pytest.raises(FileNotFoundError):
+                load_keras_agent(d)
+        finally:
+            shutil.rmtree(d)
     def test_run_benchmark(self):
         from flopyarcade.benchmark import run_benchmark
         with patch('flopyarcade.benchmark.load_keras_agent',return_value=MagicMock()) as lm,              patch('flopyarcade.FloPyArcade') as FA,              patch('flopyarcade.FloPyAgent'):
@@ -59,8 +61,10 @@ class TestAgent:
         a=self._a(); FloPyAgent._validate_hyperparams(a)
     def test_validate_hyp_err(self):
         from flopyarcade.agent import FloPyAgent
-        a=self._a(); a.hyParams['NAGENTS']=1; a.hyParams['NNOVELTYELITES']=2
-        with pytest.raises(ValueError): FloPyAgent._validate_hyperparams(a)
+        a=self._a()
+        a.hyParams['NAGENTS']=1; a.hyParams['NNOVELTYELITES']=2
+        with pytest.raises(ValueError):
+            FloPyAgent._validate_hyperparams(a)
     def test_init_env(self):
         from flopyarcade.agent import FloPyAgent
         a=self._a(); env=MagicMock(); env.actionType='discrete'
@@ -85,7 +89,8 @@ class TestAgent:
             FloPyAgent._log_generation_rewards(a)
     def test_sort_save_top(self):
         from flopyarcade.agent import FloPyAgent
-        a=self._a(); a.hyParams['NAGENTELITES']=2
+        a=self._a()
+        a.hyParams['NAGENTELITES']=2
         with patch.object(FloPyAgent,'pickleDump') as pd:
             r=FloPyAgent._sort_and_save_top_agents(a)
             assert len(r)==2
