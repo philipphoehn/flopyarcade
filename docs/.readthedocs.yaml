@@ -6,6 +6,6 @@ build:
 python:
   install:
     - method: pip
-      path: ..
+      package: sphinx
     - method: pip
       package: sphinx-book-theme
