@@ -48,17 +48,41 @@ class DirectSolverMixin:
         Interior cells: rows 1..nRow-2, cols 1..nCol-2.
         """
         nrow, ncol = self.nRow, self.nCol
-        K = getattr(self, "hk", 0.05)
-        Sy = 0.15  # specific yield (from LPF package)
+
+        # Extract K and S from the FloPy model's LPF package
+        K = 0.05  # fallback
+        S = 0.15  # fallback (specific yield for unconfined)
+        if hasattr(self, 'mf') and self.mf is not None:
+            try:
+                lpf = self.mf.get_package('lpf')
+                if lpf is not None:
+                    if lpf.hk is not None:
+                        K = float(lpf.hk.array[0, 0, 0])
+                    M = 50.0
+                    if hasattr(self, 'zTop') and hasattr(self, 'zBot'):
+                        M = float(self.zTop) - float(self.zBot)
+                    if lpf.ss is not None:
+                        S = float(lpf.ss.array[0, 0, 0]) * M
+                    elif hasattr(lpf, 'sy') and lpf.sy is not None:
+                        if hasattr(lpf.sy, 'array'):
+                            S = float(lpf.sy.array[0, 0, 0])
+                        else:
+                            S = float(lpf.sy)
+            except Exception:
+                pass
+
+        Sy = S
         dt = self.dt if hasattr(self, 'dt') and self.dt else 1.0
         dRow = self.dRow  # delr
         dCol = self.dCol  # delc
 
-        # Transmissivities (uniform grid, single layer)
-        # T for x-direction flow: K * dRow (perpendicular distance)
-        # T for y-direction flow: K * dCol
-        Tx = K * dRow  # flow in x (col) direction, thickness = dRow
-        Ty = K * dCol  # flow in y (row) direction, thickness = dCol
+        # Transmissivity T = K * M (aquifer thickness)
+        # M = zTop - zBot
+        M = 50.0
+        if hasattr(self, 'zTop') and hasattr(self, 'zBot'):
+            M = float(self.zTop) - float(self.zBot)
+        Tx = K * M  # transmissivity (same in x and y for isotropic K)
+        Ty = K * M
 
         # Interior mask: exclude all boundary cells
         N = nrow * ncol
@@ -83,17 +107,15 @@ class DirectSolverMixin:
         A = lil_matrix((Nint, Nint))
         self._b_chd = np.zeros(Nint)  # constant CHD contribution (values change per episode)
 
-        # FIXED: Diagonal is ALWAYS 4*K/dx² + Sy/dt for 2D (4-neighbor stencil)
-        # CHD neighbors do NOT reduce the diagonal; their contribution goes to RHS.
-        diag_val = 4.0 * (K / (dRow * dCol) if dRow != dCol else K / (dRow ** 2)) + Sy / dt
-        # For uniform grid (dRow == dCol == dx): diag = 4K/dx² + Sy/dt
+        # Correct physics: beta = T/dx² where T = K*M (transmissivity)
+        # For uniform grid (dRow == dCol == dx): beta = K*M/dx²
         if dRow == dCol:
-            beta_x = K / (dRow ** 2)
+            beta_x = (K * M) / (dRow ** 2)
             beta_y = beta_x
         else:
-            beta_x = K / (dRow ** 2)  # x-direction (col)
-            beta_y = K / (dCol ** 2)  # y-direction (row)
-            diag_val = 2.0 * beta_x + 2.0 * beta_y + Sy / dt
+            beta_x = (K * M) / (dRow ** 2)  # x-direction (col)
+            beta_y = (K * M) / (dCol ** 2)  # y-direction (row)
+        diag_val = 2.0 * beta_x + 2.0 * beta_y + Sy / dt
 
         for ii, flat in enumerate(int_idx):
             r = flat // ncol
@@ -297,11 +319,11 @@ class DirectSolverMixin:
         if not hasattr(self, '_direct_built') or not self._direct_built:
             self._direct_build_matrix()
 
-        # Get CHD boundary values
+        # Get CHD boundary values (handles all env types: 1s-d, 2s-d, 3s-d)
         chd_west = self.headSpecWest
         chd_east = self.headSpecEast
-        chd_north = self.actionValueNorth
-        chd_south = self.actionValueSouth
+        chd_north = getattr(self, 'actionValueNorth', getattr(self, 'headSpecNorth', self.headSpecWest))
+        chd_south = getattr(self, 'actionValueSouth', getattr(self, 'headSpecSouth', self.headSpecEast))
 
         # Get well position (flat index)
         wl = self.wellCellLayer

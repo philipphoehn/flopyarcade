@@ -277,8 +277,30 @@ class NumbaSolverMixin:
         """Compute solver constants (called once at first step)."""
         nrow = self.nRow
         ncol = self.nCol
-        K = getattr(self, "hk", 0.05)
-        Sy = 0.15
+
+        # Extract K and S from the FloPy model's LPF package
+        K = 0.05  # fallback
+        S = 0.15  # fallback (specific yield for unconfined)
+        if hasattr(self, 'mf') and self.mf is not None:
+            try:
+                lpf = self.mf.get_package('lpf')
+                if lpf is not None:
+                    if lpf.hk is not None:
+                        K = float(lpf.hk.array[0, 0, 0])
+                    M = 50.0
+                    if hasattr(self, 'zTop') and hasattr(self, 'zBot'):
+                        M = float(self.zTop) - float(self.zBot)
+                    if lpf.ss is not None:
+                        S = float(lpf.ss.array[0, 0, 0]) * M
+                    elif hasattr(lpf, 'sy') and lpf.sy is not None:
+                        if hasattr(lpf.sy, 'array'):
+                            S = float(lpf.sy.array[0, 0, 0])
+                        else:
+                            S = float(lpf.sy)
+            except Exception:
+                pass
+
+        Sy = S  # storage coefficient (confined: SS*M, unconfined: Sy)
         dt = self.dt if hasattr(self, 'dt') and self.dt else 1.0
         dRow = self.dRow
         dCol = self.dCol
