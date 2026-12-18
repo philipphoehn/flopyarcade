@@ -1015,28 +1015,25 @@ class EnvBaseMixin:
                 pass
 
         # 2. Advance particle via RK4 Darcy
+        # particleCoords are in model space (same convention as non-surrogate path)
         px = self.particleCoords[0] if len(self.particleCoords) >= 2 else 50.0
         py = self.particleCoords[1] if len(self.particleCoords) >= 2 else 50.0
-
-        # Transform: env uses mirrored X (same as MODPATH _transform_particle_coords)
-        px_mirror = self.extentX - px if hasattr(self, 'extentX') else px
+        pz = self.particleCoords[2] if len(self.particleCoords) >= 3 else self.zTop
 
         new_px, new_py = rk4_darcy_step(
-            head=head, px=px_mirror, py=py,
+            head=head, px=px, py=py,
             K=self._surrogate_K, porosity=self._surrogate_porosity,
             cell_r=self._surrogate_cell_r, cell_c=self._surrogate_cell_c,
             nrow=self.nRow, ncol=self.nCol, dt=1.0, n_substeps=8,
         )
 
-        # Transform back
-        new_px = self.extentX - new_px if hasattr(self, 'extentX') else new_px
-        self.particleCoords = [new_px, new_py, 0.0]
+        self.particleCoords = [new_px, new_py, pz]
 
-        # Append trajectory (same format as MODPATH)
+        # Append trajectory (start + end, matching MODPATH contract)
         if hasattr(self, 'trajectories'):
-            self.trajectories['x'].append([new_px])
-            self.trajectories['y'].append([new_py])
-            self.trajectories['z'].append([0.0])
+            self.trajectories['x'].append([px, new_px])
+            self.trajectories['y'].append([py, new_py])
+            self.trajectories['z'].append([pz, pz])
 
     def _step_evaluate_reward(self):
         """Pipeline stage 3: calculate reward."""
