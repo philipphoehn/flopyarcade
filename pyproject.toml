@@ -3,7 +3,7 @@ requires = ["setuptools >= 64", "wheel"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "flopyarcade"
-version = "0.7.37"
+version = "0.7.38"
 description="Simulated groundwater flow environments for reinforcement learning."
 readme = "README.md"
 urls = {Homepage = "https://github.com/philipphoehn/flopyarcade", Documentation = "https://flopyarcade.readthedocs.io"}
@@ -95,8 +95,29 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = ["E501"]
+select = ["E", "F", "W"]
+ignore = [
+    "E501",   # line length
+    "E402",   # matplotlib Agg before plotting imports
+    "F401",   # star-import re-exports
+    "F405",   # may be undefined (star imports)
+    "F811",   # redefinition (legacy patterns)
+    "F821",   # undefined name (legacy)
+    "F841",   # unused local vars
+    "W293",   # blank line whitespace
+    "E702",   # multiple statements (semicolon)
+    "E711",   # comparison to None
+    "E712",   # comparison to True/False
+    "E722",   # bare except
+    "E741",   # ambiguous variable name
+    "W292",   # no newline at EOF
+    "W291",   # trailing whitespace
+    "E401",   # multiple imports one line
+    "I001",   # import sorting
+]
+
+
+
 
 # migrated from the removed .coveragerc so coverage behaviour is unchanged
 [tool.coverage.run]

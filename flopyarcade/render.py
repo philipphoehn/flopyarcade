@@ -366,7 +366,7 @@ class RenderMixin:
         """
         # Clear axes for each frame to prevent artist accumulation
         # (critical for rgb_array mode where renderClearAxes is not called by _handle_display_mode)
-        if self.timeStep > 0:
+        if getattr(self, "timeStep", 0) > 0:
             self.clear_axis(self.ax)
             self.clear_axis(self.ax2)
             if hasattr(self, 'ax3'):
