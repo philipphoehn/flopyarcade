@@ -63,7 +63,7 @@ def _try_run_real(envtype: str, agent_type: str, seed: int, episodes: int) -> tu
         import gymnasium as gym
         import numpy as np
 
-        env = gym.make(f'FloPyArcade-v0', envtype=envtype, seed=seed)
+        env = gym.make('FloPyArcade-v0', envtype=envtype, seed=seed)
         env.reset(seed=seed)
         rng = np.random.default_rng(seed)
 

@@ -1267,7 +1267,7 @@ class FloPyAgent:
             new_observation, reward, done, truncated, info = env.step(action)
             actions[self.currentGame-1].append(action)
             rewards[self.currentGame-1].append(reward)
-            if not env.ENVTYPE in ['0s-c']:
+            if env.ENVTYPE not in ['0s-c']:
                 wellCoords[self.currentGame-1].append(env.wellCoords)
             r += reward
             if self.envSettings['RENDER']:
@@ -1275,7 +1275,7 @@ class FloPyAgent:
 
             if done or (step == self.hyParams['NAGENTSTEPS']-1): # or if reached end
                 # saving specific simulation results pertaining to agent
-                if not env.ENVTYPE in ['0s-c']:
+                if env.ENVTYPE not in ['0s-c']:
                     trajectories[self.currentGame-1].append(env.trajectories)
                 objects = [trajectories, actions, rewards, wellCoords]
                 for i, objectCurrent in enumerate(objects):
