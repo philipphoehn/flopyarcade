@@ -263,7 +263,7 @@ def format_coverage_report(tracker: CoverageTracker) -> str:
     # gaps
     gaps = tracker.gap_analysis()
     if gaps:
-        lines.append(f"Gap analysis (coverage < 0.1):")
+        lines.append("Gap analysis (coverage < 0.1):")
         for g in gaps:
             lines.append(f"  {g['action']}: count={g['total_count']} "
                          f"fraction={g['fraction']:.4f} gens_used={g['generations_used']}")

@@ -388,7 +388,7 @@ class TestAgentSaveLoad:
         mock_model = MagicMock()
         with patch('flopyarcade.agent.load_model', return_value=mock_model):
             a.saveBestAgent('TestModel')
-            expected_name = f'TestModel_gen0003_avg__85.5'
+            expected_name = 'TestModel_gen0003_avg__85.5'
             mock_model.save.assert_called_once()
             save_path = mock_model.save.call_args[0][0]
             assert 'TestModel_gen0003' in save_path
