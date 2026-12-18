@@ -28,11 +28,38 @@ jobs:
           python -m pip install --no-cache-dir --upgrade pip
           pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
 
-      - name: Extract simulators
+      - name: Cache artifacts
+        id: cache-artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            flopyarcade/simulators
+            flopyarcade/surrogates/data
+            flopyarcade/examples/policymodels
+          key: flopyarcade-artifacts-0.7.36
+          restore-keys: flopyarcade-artifacts-
+
+      - name: Fetch simulators (if not cached)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
         run: |
-          cd flopyarcade/simulators
-          unzip -o simulators_linux.zip
-          chmod +x linux/mf2005 linux/mf6 linux/mp6 2>/dev/null || true
+          python -m flopyarcade.fetch --simulators
+          chmod +x flopyarcade/simulators/linux/* 2>/dev/null || true
+
+      - name: Fetch surrogates (if not cached)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --surrogates
+
+      - name: Fetch policymodels (if not cached)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --policymodels
+
+      - name: Verify artifacts
+        run: python -m flopyarcade.fetch --verify --all
+
+      - name: Lint with Ruff
+        run: |
+          pip install ruff
+          ruff check flopyarcade/ tools/ --output-format=concise
 
       - name: Run tests (fast)
         env:
