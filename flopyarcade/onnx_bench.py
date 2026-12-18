@@ -106,7 +106,7 @@ def onnx_export_stubs(spec: ModelSpec) -> dict:
             nodes.append({
                 "op": "Add",
                 "inputs": [out_name, b_name],
-                "outputs": [f"logits"],
+                "outputs": ["logits"],
             })
             nodes.append({
                 "op": "Softmax",

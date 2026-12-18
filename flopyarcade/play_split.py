@@ -265,9 +265,9 @@ class SplitScreenGame:
         p2_label = P2_MODE_LABELS.get(self.p2_mode, P2_MODE_LABELS['human'])
         if verbose:
             print(f'\n=== Split-Screen Game {game_idx + 1} ===')
-            print(f'  P1:  W=up  A=left  S=down  D=right  SPACE=keep')
+            print('  P1:  W=up  A=left  S=down  D=right  SPACE=keep')
             if self.p2_mode == 'human':
-                print(f'  P2:  \u2191=up  \u2193=down  \u2190=left  \u2192=right  ENTER=keep')
+                print('  P2:  \u2191=up  \u2193=down  \u2190=left  \u2192=right  ENTER=keep')
             elif self.p2_mode == 'replay':
                 print(f'  P2:  replay from {self.p2_replay}')
             elif self.p2_mode == 'policy':
