@@ -1,6 +1,27 @@
 # Changelog
 
-## [Unreleased] — fix/render-repaint-overlay
+## [Unreleased] — solver-dispatch + cli + ci-deps
+
+### Added
+- **Numba PCG and Direct SuperLU solvers** wired into `FloPyEnv` dispatch (`solver_backend='numba'` or `'direct'`). Both are actual PDE solutions (not surrogates) that eliminate MODFLOW subprocess overhead. 35 tests, validation notebook included.
+- **`--solver-backend` CLI flag** in `play.py` (choices: `numba`, `direct`) with full pass-through via `FloPyArcade` to `FloPyEnv`. 8 tests. (#150)
+- **InMemoryFS** feature bullet + Performance Note section in README documenting the 3-layer I/O model and BMI/xmipy recommendation.
+
+### Fixed
+- **CHD coefficient bug** in `direct_solver.py`: transmissivity terms used `K*d` instead of `K/d^2`. Cross-solver agreement now < 0.5x scale on 10x10 grid.
+- **PCG CHD double-counting** in `numba_solver.py`: residual now verified < b_norm.
+- **`solver_backend=None`** from arcade no longer leaks into `env_config`; normalized to `'mf2005'` default.
+
+### Changed
+- **CI action bumps** (dependabot): `setup-python` 5 to 7, `download-artifact` 4 to 8, `checkout` 4 to 7, `upload-artifact` 4 to 7, `codecov-action` 4 to 7. (#145-#149)
+
+### Verification
+- Solver coverage: **35 passed** (0.52 s)
+- CLI flag tests: **8 passed** (0.17 s)
+- Dispatch routing: **6 passed**
+- Full fast suite: **2422 passed, 1 skipped, 0 failed**
+
+## [Previous] — fix/render-repaint-overlay
 
 ### Fixed
 - **Canvas freeze in manual-control mode**: `renderUserInterAction()` never called `canvas.draw()` after `waitforbuttonpress()`, so the 2D window stayed on frame 0 forever. Added `canvas.draw()` + `canvas.flush_events()` per frame.
@@ -16,11 +37,10 @@
 ### Fixed
 - **CI pipeline dead gate**: `test.yml` triggered on `branches: [master]` but the repo uses `main`. CI never ran on PRs. Fixed to `branches: [main]`. (#140)
 - **Broken workflow YAML**: `build-standalone.yml` used heredoc-in-heredoc for entry-point creation, producing invalid shell. Replaced with `printf` one-liners. `build-mac-prototype.yml` checked out `ref: master` (nonexistent) — fixed to `ref: main`. (#140)
-- **Stale surrogate test**: `test_setup_env_surrogate` in `test_cov_play_rl.py` passed a string name to `FloPyEnvSurrogate` (wrong path). Split into `test_setup_env_string_surrogate` (string → `FloPyEnv(surrogate=...)`) and `test_setup_env_object_surrogate` (object → `FloPyEnvSurrogate`). (#140)
+- **Stale surrogate test**: `test_setup_env_surrogate` in `test_cov_play_rl.py` passed a string name to `FloPyEnvSurrogate` (wrong path). Split into `test_setup_env_string_surrogate` and `test_setup_env_object_surrogate`. (#140)
 - **Missing mock attribute**: `make_env()` in `test_cov_envbase.py` lacked the `surrogate` instance attribute that `_reset_other` reads. Added `'surrogate': 'none'` default. (#140)
-- **Ray RLlib tests fail in constrained environments**: 4 tests in `test_rllib_cpu.py` (DQN, PPO, APPO, IMPALA) crash with `ActorDiedError` when Ray workers are OOM-killed in Docker or low-memory CI. Added: module-level memory guard (skip if <4 GB), `_safe_tune_run()` wrapper that detects worker-death in the full traceback and calls `pytest.skip()`. All existing assertions preserved. (#140)
+- **Ray RLlib tests fail in constrained environments**: 4 tests in `test_rllib_cpu.py` crash with `ActorDiedError` when Ray workers are OOM-killed. Added memory guard and `_safe_tune_run()` wrapper. (#140)
 
 ### Verification
 - Fast suite: **2414 passed, 1 skipped, 0 failed** (22.7 s)
 - RLlib suite: **2 passed, 4 skipped** (graceful, 55.9 s)
-- CI workflow: triggers on `main` branch, 3-tier test (fast / isolated / slow)
