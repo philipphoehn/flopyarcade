@@ -118,7 +118,7 @@ class EnvBaseMixin:
             'initWithSolution': local_vars['initWithSolution'],
             'PATHMF6DLL': local_vars['PATHMF6DLL'],
             '_seed': local_vars.get('_seed'),
-            'solver_backend': local_vars.get('solver_backend', 'mf2005'),
+            'solver_backend': local_vars.get('solver_backend') or 'mf2005',
         }
         # Merge overrides
         self.env_config = {**defaults, **env_config}
@@ -996,12 +996,22 @@ class EnvBaseMixin:
 
 
     def _step_run_surrogate(self):
-        """Surrogate step: predict head via Green's table + RK4 particle advection.
+        """Surrogate step: dispatch to appropriate fast solver.
 
-        Replaces runMODFLOW + runMODPATH + evaluateParticleTracking with:
-          1. GreensSurrogate.predict_from_env(self) -> head field (<4 ms)
-          2. rk4_darcy_step -> particle position (<1 ms)
+        Boundary-action envs (1s-d, 2s-d, 3s-d): use Numba PCG solver
+        which correctly handles changing boundary conditions.
+
+        Well-position envs (4s-c, 6r-c, 4s-d): use Green's table + RK4.
         """
+        # Determine if this is a boundary-action env (has actionValueNorth/South)
+        is_boundary_action = hasattr(self, 'actionValueNorth') and hasattr(self, 'actionValueSouth')
+
+        if is_boundary_action:
+            # Use Numba PCG solver — correct for changing boundary heads
+            self.run_numba_solver()
+            return
+
+        # Well-position envs: Green's table + RK4 Darcy
         from flopyarcade.surrogates import rk4_darcy_step
 
         # 1. Predict head field
@@ -1015,7 +1025,6 @@ class EnvBaseMixin:
                 pass
 
         # 2. Advance particle via RK4 Darcy
-        # particleCoords are in model space (same convention as non-surrogate path)
         px = self.particleCoords[0] if len(self.particleCoords) >= 2 else 50.0
         py = self.particleCoords[1] if len(self.particleCoords) >= 2 else 50.0
         pz = self.particleCoords[2] if len(self.particleCoords) >= 3 else self.zTop
@@ -1028,12 +1037,17 @@ class EnvBaseMixin:
         )
 
         self.particleCoords = [new_px, new_py, pz]
+        self.particleX = new_px
+        self.particleY = new_py
 
         # Append trajectory (start + end, matching MODPATH contract)
         if hasattr(self, 'trajectories'):
             self.trajectories['x'].append([px, new_px])
             self.trajectories['y'].append([py, new_py])
             self.trajectories['z'].append([pz, pz])
+
+        self.success_modflow = True
+        self.t_simulate = 0.001
 
     def _step_evaluate_reward(self):
         """Pipeline stage 3: calculate reward."""

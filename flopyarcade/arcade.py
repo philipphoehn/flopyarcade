@@ -145,7 +145,8 @@ class FloPyArcade:
                  flagManualControl=False, actions=None, flagRender=False,
                  keepTimeSeries=False, ENVTYPE='1s-d', nLay=1, nRow=100,
                  nCol=100, OBSPREP='perceptron', flagBlit=True,
-                 smoothFrames=4, smoothSubdiv=10, actionBar=True):
+                 smoothFrames=4, smoothSubdiv=10, actionBar=True,
+                 solverBackend=None):
         """Constructor.
 
         Args:
@@ -175,14 +176,15 @@ class FloPyArcade:
             PATHMF2005, PATHMP6, surrogateSimulator, flagSavePlot,
             flagManualControl, actions, flagRender, keepTimeSeries,
             ENVTYPE, nLay, nRow, nCol, OBSPREP, flagBlit,
-            smoothFrames, smoothSubdiv, actionBar
+            smoothFrames, smoothSubdiv, actionBar, solverBackend
         )
 
     def _init_config(self, agent, modelNameLoad, modelName, animationFolder,
                      NAGENTSTEPS, PATHMF2005, PATHMP6, surrogateSimulator,
                      flagSavePlot, flagManualControl, actions, flagRender,
                      keepTimeSeries, ENVTYPE, nLay, nRow, nCol, OBSPREP,
-                     flagBlit=True, smoothFrames=4, smoothSubdiv=10, actionBar=True):
+                     flagBlit=True, smoothFrames=4, smoothSubdiv=10, actionBar=True,
+                     solverBackend=None):
         """Initialize configuration for FloPyArcade.
 
         Args:
@@ -194,6 +196,7 @@ class FloPyArcade:
         self.PATHMF2005 = PATHMF2005
         self.PATHMP6 = PATHMP6
         self.SURROGATESIMULATOR = surrogateSimulator
+        self.SOLVERBACKEND = solverBackend
         self.NAGENTSTEPS = NAGENTSTEPS
         self.SAVEPLOT = flagSavePlot
         self.MANUALCONTROL = flagManualControl
@@ -268,7 +271,8 @@ class FloPyArcade:
                 flagManualControl=self.MANUALCONTROL, flagRender=self.RENDER,
                 NAGENTSTEPS=self.NAGENTSTEPS, nLay=self.nLay, nRow=self.nRow,
                 nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True,
-                surrogate=self.SURROGATESIMULATOR
+                surrogate=self.SURROGATESIMULATOR,
+                solver_backend=self.SOLVERBACKEND
             )
             self.env._blit_enabled = self.BLIT
             self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES
@@ -287,7 +291,8 @@ class FloPyArcade:
                 ANIMATIONFOLDER=self.ANIMATIONFOLDER, flagSavePlot=self.SAVEPLOT,
                 flagManualControl=self.MANUALCONTROL, flagRender=self.RENDER,
                 NAGENTSTEPS=self.NAGENTSTEPS, nLay=self.nLay, nRow=self.nRow,
-                nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True
+                nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True,
+                solver_backend=self.SOLVERBACKEND
             )
             self.env._blit_enabled = self.BLIT
             self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES

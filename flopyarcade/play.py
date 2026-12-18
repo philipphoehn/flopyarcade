@@ -110,6 +110,9 @@ def main(
         help='string defining local path to MODPATH 6 executable')
     parser.add_argument('--surrogatesimulator', default=None,
         help='surrogate backend: none, greens (future: mlp, rom)')
+    parser.add_argument('--solver-backend', default=None,
+        choices=[None, 'numba', 'direct'],
+        help='Alternative in-process solver: numba (PCG) or direct (SuperLU). Default: MODFLOW subprocess.')
     parser.add_argument('--ngames', default=100, type=int,
         help='integer defining number of games played in a row')
     parser.add_argument('--nagentsteps', default=200, type=int,
@@ -175,6 +178,7 @@ def main(
         PATHMF2005=envSettings['PATHMF2005'],
         PATHMP6=envSettings['PATHMP6'],
         surrogateSimulator=args.surrogatesimulator,
+        solverBackend=args.solver_backend,
         flagSavePlot=envSettings['SAVEPLOT'],
         flagManualControl=envSettings['MANUALCONTROL'],
         flagRender=envSettings['RENDER'],
