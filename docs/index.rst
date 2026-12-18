@@ -1,4 +1,5 @@
-.. include:: ../README.md
+.. literalinclude:: ../README.md
+   :language: markdown
 
 ===================================
 FloPyArcade Documentation
