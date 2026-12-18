@@ -75,20 +75,22 @@ def extract_top_functions(stats, top_n):
             parts = line.split()
             if len(parts) >= 6 and parts[0].replace(".", "", 1).isdigit() == False:
                 continue
-        if in_data and parts := line.split() and len(parts) >= 6:
-            try:
-                ncalls = int(parts[0].replace(",", ""))
-                tottime = float(parts[2])
-                percall = float(parts[4])
-                name = " ".join(parts[5:])
-                functions.append({
-                    "ncalls": ncalls,
-                    "tottime": tottime,
-                    "percall": percall,
-                    "name": name,
-                })
-            except (ValueError, IndexError):
-                pass
+        if in_data:
+            parts = line.split()
+            if len(parts) >= 6:
+                try:
+                    ncalls = int(parts[0].replace(",", ""))
+                    tottime = float(parts[2])
+                    percall = float(parts[4])
+                    name = " ".join(parts[5:])
+                    functions.append({
+                        "ncalls": ncalls,
+                        "tottime": tottime,
+                        "percall": percall,
+                        "name": name,
+                    })
+                except (ValueError, IndexError):
+                    pass
     return functions[:top_n]
 
 
@@ -133,7 +135,7 @@ def main():
     out_file.write_text(json.dumps(result, indent=2))
     print(f"\nJSON profile: {out_file}")
     print(f"  Wall time: {wall_time:.2f}s ({wall_time/args.episodes*1000:.1f} ms/ep)")
-    print(f"  Top 5 functions:")
+    print("  Top 5 functions:")
     for f in top_functions[:5]:
         print(f"    {f['tottime']:.4f}s  {f['ncalls']:<8} {f['name'][:60]}")
 

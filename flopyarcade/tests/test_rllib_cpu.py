@@ -25,11 +25,14 @@ from unittest.mock import MagicMock as _MC
 def _ray_real():
     try:
         import ray
-        if isinstance(ray, _MC): return False
+        if isinstance(ray, _MC):
+            return False
         _f = getattr(ray, '__file__', None)
-        if not _f or not _os.path.exists(_f): return False
+        if not _f or not _os.path.exists(_f):
+            return False
         import ray.tune
-        if isinstance(ray.tune, _MC): return False
+        if isinstance(ray.tune, _MC):
+            return False
         return True
     except (ImportError, AttributeError, ModuleNotFoundError):
         return False

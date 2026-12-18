@@ -14,8 +14,10 @@ if FloPyAgent is not None:
 from matplotlib.pyplot import switch_backend
 from numpy.random import randint
 import time
-try: switch_backend('TkAgg')
-except: print('Could not import TkAgg as a backend. Visualization may not show.')
+try:
+    switch_backend('TkAgg')
+except:
+    print('Could not import TkAgg as a backend. Visualization may not show.')
 
 import warnings
 warnings.filterwarnings("ignore", category=ResourceWarning)
