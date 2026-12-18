@@ -7,9 +7,5 @@ python:
   install:
     - method: pip
       path: ..
-      extra_requirements:
-        - solvers
     - method: pip
       package: sphinx-book-theme
-    - method: pip
-      package: sphinx-reredirects
