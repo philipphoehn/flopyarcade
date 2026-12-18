@@ -22,3 +22,16 @@ flopyarcade/mfsim.stdout
 # Agent Zero project state (local-only, must never be tracked)
 .a0proj/
 .agent_state/
+
+# Large artifacts (download via flopyarcade-fetch)
+flopyarcade/simulators/
+flopyarcade/surrogates/data/
+flopyarcade/examples/policymodels/
+flopyarcade/models/
+flopyarcade/dqn_checkpoint/
+flopyarcade/runs/
+flopyarcade/temp/
+
+dist/
+build/
+*.egg-info/
