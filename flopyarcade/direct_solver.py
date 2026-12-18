@@ -48,7 +48,7 @@ class DirectSolverMixin:
         Interior cells: rows 1..nRow-2, cols 1..nCol-2.
         """
         nrow, ncol = self.nRow, self.nCol
-        K = self.hk
+        K = getattr(self, "hk", 0.05)
         Sy = 0.15  # specific yield (from LPF package)
         dt = self.dt if hasattr(self, 'dt') and self.dt else 1.0
         dRow = self.dRow  # delr
@@ -141,6 +141,8 @@ class DirectSolverMixin:
 
         # Store metadata
         self._direct_Nint = Nint
+        self._direct_beta_x = beta_x
+        self._direct_beta_y = beta_y
         self._direct_flat_to_int = flat_to_int
         self._direct_int_idx = int_idx
         self._direct_int_mask = int_mask
@@ -202,13 +204,13 @@ class DirectSolverMixin:
         b = (Sy / dt) * h_old_flat
 
         # Add CHD contributions (vectorized)
-        b[self._chd_west_cells] += Tx * chd_west
-        b[self._chd_east_cells] += Tx * chd_east
-        b[self._chd_north_cells] += Ty * chd_north
-        b[self._chd_south_cells] += Ty * chd_south
+        b[self._chd_west_cells] += self._direct_beta_x * chd_west
+        b[self._chd_east_cells] += self._direct_beta_x * chd_east
+        b[self._chd_north_cells] += self._direct_beta_y * chd_north
+        b[self._chd_south_cells] += self._direct_beta_y * chd_south
 
         # Add well source (if well is interior)
-        if well_flat >= 0:
+        if well_flat >= 0 and well_flat < len(self._direct_flat_to_int):
             wi = self._direct_flat_to_int[well_flat]
             if wi >= 0:
                 b[wi] += well_q  # Q is already in the right units (L^3/T)
@@ -305,7 +307,9 @@ class DirectSolverMixin:
         wl = self.wellCellLayer
         wr = self.wellCellRow
         wc = self.wellCellColumn
-        well_flat = wl * self.nRow * self.nCol + wr * self.nCol + wc
+        well_flat = wr * self.nCol + wc  # single-layer: ignore layer index
+        if well_flat >= self.nRow * self.nCol:
+            well_flat = -1  # out of bounds, treat as no well
         well_q = self.wellQ
 
         # Get previous heads (interior)

@@ -99,13 +99,11 @@ def _pcg_solve(h_old_int, nrow, ncol, beta_x, beta_y, alpha,
         for j in range(nc):
             b[i, j] = alpha * h_old_int[i, j]
 
-    # CHD contributions (boundary-adjacent cells)
-    for j in range(nc):
-        b[j, 0] += beta_x * chd_w      # west boundary (col 0 of full grid)
-        b[j, nc - 1] += beta_x * chd_e  # east boundary
-    for i in range(nr):
-        b[0, i] += beta_y * chd_n      # north boundary
-        b[nr - 1, i] += beta_y * chd_s  # south boundary
+    # NOTE: CHD contributions are already handled in _pcg_matvec
+    # (boundary-adjacent cells subtract beta*chd as part of A@x),
+    # so they must NOT also appear in the RHS. The equation is:
+    #   diag*h - beta*chd - beta*neigh = alpha*h_old
+    #   => diag*h - beta*neigh = alpha*h_old + beta*chd  (CHD on RHS only once)
 
     # Well source
     if well_i >= 0 and well_j >= 0:
@@ -279,7 +277,7 @@ class NumbaSolverMixin:
         """Compute solver constants (called once at first step)."""
         nrow = self.nRow
         ncol = self.nCol
-        K = self.hk
+        K = getattr(self, "hk", 0.05)
         Sy = 0.15
         dt = self.dt if hasattr(self, 'dt') and self.dt else 1.0
         dRow = self.dRow
