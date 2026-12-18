@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>FloPyArcade Documentation &#8212; FloPyArcade</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=27fed22d" />
+    <script src="_static/documentation_options.js?v=af0aebd0"></script>
+    <script src="_static/doctools.js?v=9bcbadda"></script>
+    <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Installation" href="install.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <div class="highlight-markdown notranslate"><div class="highlight"><pre><span></span><span class="gh"># FloPyArcade</span>
+
+<span class="k">&gt; </span><span class="ge">**Simulated groundwater-flow environments for reinforcement learning.**</span>
+<span class="k">&gt; </span><span class="ge">Train and benchmark RL agents on MODFLOW-powered physics — no GPU, no cluster, 16 cores ≈ 1–2 days to beat human operators.</span>
+
+![<span class="nt">banner</span>](<span class="na">flopyarcade/examples/banner.png</span>)
+
+[<span class="nt">![PyPI</span>](<span class="na">https://img.shields.io/pypi/v/flopyarcade.svg</span>)](https://pypi.org/project/flopyarcade/)
+[<span class="nt">![Tests</span>](<span class="na">https://github.com/philipphoehn/flopyarcade/actions/workflows/test.yml/badge.svg</span>)](https://github.com/philipphoehn/flopyarcade/actions)
+[<span class="nt">![Coverage</span>](<span class="na">https://codecov.io/gh/philipphoehn/flopyarcade/branch/master/graph/badge.svg</span>)](https://codecov.io/gh/philipphoehn/flopyarcade)
+[<span class="nt">![Python</span>](<span class="na">https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue.svg</span>)](https://www.python.org/)
+[<span class="nt">![License</span>](<span class="na">https://img.shields.io/badge/license-GPLv3-green.svg</span>)](LICENSE)
+[<span class="nt">![Binder</span>](<span class="na">https://mybinder.org/badge_logo.svg</span>)](https://mybinder.org/v2/gh/philipphoehn/flopyarcade/master)
+
+---
+
+<span class="gu">## Table of Contents</span>
+
+<span class="k">-</span><span class="w"> </span>[<span class="nt">About</span>](<span class="na">#about</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Features</span>](<span class="na">#features</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Tech Stack</span>](<span class="na">#tech-stack</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Architecture</span>](<span class="na">#architecture</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Project Structure</span>](<span class="na">#project-structure</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Getting Started</span>](<span class="na">#getting-started</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Configuration</span>](<span class="na">#configuration</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Benchmarked Environments</span>](<span class="na">#benchmarked-environments</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Benchmarks</span>](<span class="na">#benchmarks</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Surrogates</span>](<span class="na">#surrogates</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">3D Visualization</span>](<span class="na">#3d-visualization</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Standalone Executables</span>](<span class="na">#standalone-executables</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Testing</span>](<span class="na">#testing</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Contributing</span>](<span class="na">#contributing</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">What&#39;s Next</span>](<span class="na">#whats-next</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Citing</span>](<span class="na">#citing</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">License</span>](<span class="na">#license</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Acknowledgements</span>](<span class="na">#acknowledgements</span>)
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Author</span>](<span class="na">#author</span>)
+
+---
+
+<span class="gu">## About</span>
+
+<span class="gs">**FloPyArcade**</span> provides MODFLOW-powered groundwater simulation environments in the [<span class="nt">Gymnasium</span>](<span class="na">https://gymnasium.farama.org/</span>) style. It builds on [<span class="nt">FloPy</span>](<span class="na">https://github.com/modflowpy/flopy/</span>) to enable pre- and postprocessing of MODFLOW and its related software.
+
+The idea: provide benchmarking environments and examples to the groundwater community for experimenting with reinforcement learning algorithms in search of optimal control strategies.
+
+<span class="k">&gt; </span><span class="ge">💡 **Why it matters:** What is encapsulated in a game here can be envisioned as real-world operation of an arbitrary groundwater system. You can similarly optimize and test policy models for real-time site operation.</span>
+
+See the [<span class="nt">preprint</span>](<span class="na">preprint_FloPyArcade.pdf</span>) for the full technical description.
+
+---
+
+<span class="gu">## Features</span>
+
+<span class="k">-</span><span class="w"> </span><span class="gs">**20+ environment types**</span> — discrete and continuous action spaces, multiple well configurations, cost-constrained and multi-objective variants
+<span class="k">-</span><span class="w"> </span><span class="gs">**Ray/RLlib integration**</span> — ready-made trainers for APExDQN, PPO, APPO, and IMPALA
+<span class="k">-</span><span class="w"> </span><span class="gs">**Classic DQN**</span> — Double Q-learning policy training
+<span class="k">-</span><span class="w"> </span><span class="gs">**Neuroevolution**</span> — genetic algorithm with optional novelty search
+<span class="k">-</span><span class="w"> </span><span class="gs">**3D visualization**</span> — <span class="sb">`pyrender`</span>-based cinematic rendering with camera orbit, glow particles, flow arrows
+<span class="k">-</span><span class="w"> </span><span class="gs">**Manual arcade play**</span> — arrow-key control in the simplest environments
+<span class="k">-</span><span class="w"> </span><span class="gs">**Standalone executables**</span> — self-contained Linux/Windows/macOS binaries, no Python required
+<span class="k">-</span><span class="w"> </span><span class="gs">**Docker support**</span> — containerized deployment with bundled MODFLOW binaries
+<span class="k">-</span><span class="w"> </span><span class="gs">**BMI / MODFLOW 6 compliance**</span> — memory-based data exchange (replacing disk I/O)
+<span class="k">-</span><span class="w"> </span><span class="gs">**In-memory filesystem**</span> (<span class="sb">`InMemoryFS`</span>) — optional RAM-disk that redirects Python-side MODFLOW I/O to a dict, eliminating disk syscalls in benchmark loops (see [<span class="nt">Performance note</span>](<span class="na">#performance-note</span>))
+<span class="k">-</span><span class="w"> </span><span class="gs">**Benchmark suite**</span> — human vs. random vs. trained-network score comparisons
+<span class="k">-</span><span class="w"> </span><span class="gs">**Green&#39;s-function surrogates**</span> — exact head-field prediction in &lt;4 ms via pre-computed linear superposition tables (11–127× speedup over MODFLOW+MODPATH), available as <span class="sb">`flopyarcade[surrogates]`</span>
+
+---
+
+<span class="gu">## Tech Stack</span>
+
+| Layer | Technology |
+|-------|------------|
+| Language | Python 3.9 – 3.12 |
+| Simulation | MODFLOW 2005, MODFLOW 6, MODPATH 6 |
+| Python sim interface | [<span class="nt">FloPy</span>](<span class="na">https://github.com/modflowpy/flopy/</span>) ≥ 3.9.2 |
+| RL framework | [<span class="nt">Gymnasium</span>](<span class="na">https://gymnasium.farama.org/</span>) ≥ 0.29.1 |
+| RL training | [<span class="nt">Ray / RLlib</span>](<span class="na">https://docs.ray.io/en/stable/ray-rl/index.html</span>) ≥ 2.43.0 |
+| Deep learning | [<span class="nt">TensorFlow</span>](<span class="na">https://www.tensorflow.org/</span>) ≥ 2.16.0 |
+| Rendering | [<span class="nt">Pygame</span>](<span class="na">https://www.pygame.org/</span>) 2.1.2, [<span class="nt">pyrender</span>](<span class="na">https://github.com/mmatl/pyrender</span>), [<span class="nt">Matplotlib</span>](<span class="na">https://matplotlib.org/</span>) |
+| Scientific | [<span class="nt">NumPy</span>](<span class="na">https://numpy.org/</span>) ≥ 2.1.3, [<span class="nt">pandas</span>](<span class="na">https://pandas.pydata.org/</span>) ≥ 2.2.0, [<span class="nt">scikit-image</span>](<span class="na">https://scikit-image.org/</span>) ≥ 0.23.0 |
+| Packaging | <span class="sb">`pyproject.toml`</span> (setuptools), cx_Freeze / PyInstaller for standalone |
+
+---
+
+<span class="gu">## Architecture</span>
+
+<span class="sb">```mermaid</span>
+<span class="s">flowchart LR</span>
+<span class="s">    A[&quot;User / RL Agent&quot;] --&gt;|action| B[&quot;FloPyEnv&lt;br/&gt;(Gymnasium API)&quot;]</span>
+<span class="s">    B --&gt;|write input files| C[&quot;FloPy&quot;]</span>
+<span class="s">    C --&gt;|subprocess| D[&quot;MODFLOW binary&quot;]</span>
+<span class="s">    D --&gt;|head / flux output| C</span>
+<span class="s">    C --&gt;|observations + reward| B</span>
+<span class="s">    B --&gt;|obs, reward, done| A</span>
+<span class="sb">```</span>
+
+<span class="gs">**Core loop:**</span>
+<span class="k">1.</span> Agent selects an action (well rate, well position, or discrete choice).
+<span class="k">2.</span> <span class="sb">`FloPyEnv`</span> writes the control values into a MODFLOW input file via FloPy.
+<span class="k">3.</span> The MODFLOW binary runs (subprocess, ~1–5 s per step).
+<span class="k">4.</span> <span class="sb">`FloPyEnv`</span> reads heads/fluxes, computes the reward (particle transport score, well capture penalty, head-boundary violation penalty).
+<span class="k">5.</span> Returns <span class="sb">`(observation, reward, terminated, truncated, info)`</span> to the agent.
+
+---
+
+<span class="gu">## Performance Note</span>
+
+Each environment step involves three I/O layers:
+
+| Layer | What happens | <span class="sb">`InMemoryFS`</span> effect | BMI/xmipy effect |
+|-------|-------------|---------------------|-----------------|
+| Python-side file I/O | FloPy writes input files, reads head/flux files | ✅ Redirected to in-memory dict | ✅ Eliminated (no files) |
+| Process spawn | <span class="sb">`subprocess.run(&quot;mf6.exe&quot;, …)`</span> per step | ❌ Still spawns | ✅ In-process call |
+| Binary file I/O | <span class="sb">`mf6.exe`</span> reads/writes its own files via OS syscalls | ❌ Still hits OS (page cache mitigates) | ✅ Eliminated (shared memory) |
+
+On modern Linux/macOS the OS <span class="gs">**page cache**</span> keeps recently written files in RAM, so the binary&#39;s file I/O is already near-memory-speed in practice. The practical per-step savings from <span class="sb">`InMemoryFS`</span> are therefore <span class="gs">**~10–20 ms**</span> (Python-side formatting, file-object creation, <span class="sb">`fseek`</span>/<span class="sb">`read`</span> syscalls).
+
+For the full elimination of all three layers (including process spawn), use <span class="gs">**BMI via `xmipy`**</span> (in-process MODFLOW 6). <span class="sb">`InMemoryFS`</span> is a lightweight fallback for environments where BMI is unavailable (e.g., MODFLOW 2005, Windows standalone builds).
+
+---
+
+<span class="gu">## Project Structure</span>
+
+<span class="sb">```</span>
+<span class="sb">flopyarcade/                        # CORE — Gymnasium environments</span>
+<span class="sb">├── _core.py                        # Shared import bundle (deduplicated)</span>
+<span class="sb">├── flopyarcade.py                  # FloPyEnv (Gymnasium API)</span>
+<span class="sb">├── env_base.py                     # Environment base class &amp; abstractions</span>
+<span class="sb">├── env_config.py                   # Env-type parsing, grid setup, well placement</span>
+<span class="sb">├── agent.py                        # Experimental solvers (DQN, neuroevolution)</span>
+<span class="sb">├── arcade.py                       # Game loop &amp; scoring</span>
+<span class="sb">├── play.py                         # Manual / AI-controlled play entry point</span>
+<span class="sb">├── play3d.py                       # 3D play entry point</span>
+<span class="sb">├── play_split.py                   # Split-screen 2-player play</span>
+<span class="sb">├── play_againstai.py               # Human vs AI play</span>
+<span class="sb">├── render.py                       # 2D matplotlib rendering</span>
+<span class="sb">├── render3d.py                     # 3D pyrender rendering (cinematic theme)</span>
+<span class="sb">├── reward.py                       # Reward computation</span>
+<span class="sb">├── reward_decomp.py                # Reward decomposition utilities</span>
+<span class="sb">├── observations.py                 # Observation vector assembly</span>
+<span class="sb">├── actions.py                      # Action space dispatch</span>
+<span class="sb">├── constrained_mdp.py              # Constrained MDP / safe-RL layer</span>
+<span class="sb">├── modflow_runner.py               # MODFLOW 2005 / MP6 subprocess management</span>
+<span class="sb">├── modpath_runner.py               # MODPATH 6 particle tracking</span>
+<span class="sb">├── mf6_mp7_runner.py               # MODFLOW 6 + MF7 runner</span>
+<span class="sb">├── mf6_prt_runner.py               # MODFLOW 6 + PRT runner</span>
+<span class="sb">├── direct_solver.py                # Direct NPSolver backend</span>
+<span class="sb">├── numba_solver.py                 # Numba-accelerated solver</span>
+<span class="sb">├── gnn_mesh.py                     # Graph neural network on MODFLOW mesh</span>
+<span class="sb">├── multi_particle.py               # Multi-particle / particle swarm</span>
+<span class="sb">├── reactive_transport.py           # Reactive transport coupling</span>
+<span class="sb">├── heterogeneous_aquifer.py        # Heterogeneous aquifer generation</span>
+<span class="sb">├── island_model.py                 # Neuroevolution island model</span>
+<span class="sb">├── maml_reward.py                  # Meta-learning (MAML) reward adaptation</span>
+<span class="sb">├── mc_dropout.py                   # MC-dropout uncertainty quantification</span>
+<span class="sb">├── novelty_fix.py                  # Novelty search length-invariance fix</span>
+<span class="sb">├── overlap_prevention.py           # Protection-zone overlap prevention</span>
+<span class="sb">├── surrogates/                     # Green&#39;s-function surrogate tables</span>
+<span class="sb">│   ├── data/                       #   Pre-computed .npz lookup tables</span>
+<span class="sb">│   ├── greens_build.py             #   Table builder</span>
+<span class="sb">│   ├── greens_lookup.py            #   Table lookup engine</span>
+<span class="sb">│   ├── greens_predict.py           #   Prediction wrapper</span>
+<span class="sb">│   └── surrogate_boost.py          #   Surrogate boost utilities</span>
+<span class="sb">├── simulators/                     # Bundled MODFLOW / MP6 binaries (per-OS)</span>
+<span class="sb">├── examples/                       # Training scripts &amp; benchmark assets</span>
+<span class="sb">│   ├── train_rllib_apexdqn.py      # Ray RLlib APExDQN trainer</span>
+<span class="sb">│   ├── train_rllib_ppo.py          # Ray RLlib PPO trainer</span>
+<span class="sb">│   ├── train_rllib_appo.py         # Ray RLlib APPO trainer</span>
+<span class="sb">│   ├── train_rllib_impala.py       # Ray RLlib IMPALA trainer</span>
+<span class="sb">│   ├── train_rllib_es.py           # Ray RLlib Evolution Strategies</span>
+<span class="sb">│   ├── train_dqn.py                # Classic Double DQN trainer</span>
+<span class="sb">│   ├── train_neuroevolution.py     # Genetic / novelty-search trainer</span>
+<span class="sb">│   ├── train_cmaes.py              # CMA-ES trainer</span>
+<span class="sb">│   ├── train_evotorch.py           # EvoTorch trainer</span>
+<span class="sb">│   └── images/                     # GIFs, notebooks, benchmark images</span>
+<span class="sb">└── tests/                          # pytest suite (fast + slow tiers)</span>
+<span class="sb">```</span>
+
+---
+
+<span class="gu">## Getting Started</span>
+
+<span class="gu">### Install</span>
+
+<span class="sb">```bash</span>
+<span class="c1"># Python &gt;= 3.10 (numpy 2.x requirement)</span>
+<span class="c1"># Environments only (lightweight, ~200 MB):</span>
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>flopyarcade
+
+<span class="c1"># + experimental solvers (Double DQN, neuroevolution):</span>
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>flopyarcade<span class="o">[</span>solvers<span class="o">]</span>
+
+<span class="c1"># + Ray/RLlib benchmarks:</span>
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>flopyarcade<span class="o">[</span>ray<span class="o">]</span>
+
+<span class="c1"># Everything:</span>
+python<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>flopyarcade<span class="o">[</span>all<span class="o">]</span>
+
+<span class="c1"># Linux: also need a Fortran compiler (for MODFLOW binaries)</span>
+sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>gfortran
+<span class="sb">```</span>
+
+<span class="gu">### Quick Start</span>
+
+<span class="sb">```python</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">flopyarcade</span><span class="w"> </span><span class="kn">import</span> <span class="n">FloPyEnv</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">numpy.random</span><span class="w"> </span><span class="kn">import</span> <span class="n">choice</span>
+
+<span class="n">env</span> <span class="o">=</span> <span class="n">FloPyEnv</span><span class="p">(</span><span class="n">ENVTYPE</span><span class="o">=</span><span class="s1">&#39;3s-d&#39;</span><span class="p">)</span>
+<span class="n">reward_total</span> <span class="o">=</span> <span class="mf">0.0</span>
+
+<span class="k">while</span> <span class="ow">not</span> <span class="n">env</span><span class="o">.</span><span class="n">done</span><span class="p">:</span>
+    <span class="n">action</span> <span class="o">=</span> <span class="n">choice</span><span class="p">(</span><span class="n">env</span><span class="o">.</span><span class="n">actionSpace</span><span class="p">)</span>
+    <span class="n">obs</span><span class="p">,</span> <span class="n">reward</span><span class="p">,</span> <span class="o">*</span><span class="n">rest</span> <span class="o">=</span> <span class="n">env</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">action</span><span class="p">)</span>
+    <span class="n">reward_total</span> <span class="o">+=</span> <span class="n">reward</span>
+    <span class="n">env</span><span class="o">.</span><span class="n">render</span><span class="p">()</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Episode reward: </span><span class="si">{</span><span class="n">reward_total</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+<span class="n">env</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<span class="sb">```</span>
+
+<span class="gu">### Play Manually (Arcade Mode)</span>
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.play<span class="w"> </span>--manualcontrol<span class="w"> </span>True<span class="w"> </span>--envtype<span class="w"> </span>3r-d
+<span class="sb">```</span>
+
+Arrow keys to control. Alt+F4 to quit.
+
+<span class="gu">### Train an Agent (Ray/RLlib) — requires `pip install flopyarcade[ray]`</span>
+
+<span class="sb">```bash</span>
+<span class="c1"># APExDQN on 16 cores (~1-2 days to beat human operators)</span>
+python<span class="w"> </span>flopyarcade/examples/train_rllib_apexdqn.py<span class="w"> </span>--envtype<span class="w"> </span>3s-d<span class="w"> </span>--cpus<span class="w"> </span><span class="m">16</span>
+
+<span class="c1"># Or PPO, APPO, IMPALA</span>
+python<span class="w"> </span>flopyarcade/examples/train_rllib_ppo.py<span class="w"> </span>--envtype<span class="w"> </span>3s-d<span class="w"> </span>--cpus<span class="w"> </span><span class="m">16</span>
+<span class="sb">```</span>
+
+<span class="gu">### Train with Classic DQN — requires `pip install flopyarcade[solvers]`</span>
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>flopyarcade/examples/train_dqn.py<span class="w"> </span>--envtype<span class="w"> </span>3s-d<span class="w"> </span>--ngames<span class="w"> </span><span class="m">20000</span>
+<span class="sb">```</span>
+
+<span class="gu">### Simulate with a Trained Policy</span>
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>flopyarcade/examples/train_rllib_apexdqn.py<span class="w"> </span>--playbenchmark<span class="w"> </span>True<span class="w"> </span>--envtype<span class="w"> </span>3s-d
+<span class="sb">```</span>
+
+<span class="gu">### Render in 3D</span>
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.play3d<span class="w"> </span>--envtype<span class="w"> </span>3s-d
+<span class="sb">```</span>
+
+Dark cinematic theme, camera orbit, glow particles, flow arrows, game HUD.
+
+---
+
+<span class="gu">## Configuration</span>
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| <span class="sb">`ENVTYPE`</span> | <span class="sb">`str`</span> | <span class="sb">`&#39;3s-d&#39;`</span> | Environment variant (see table below) |
+| <span class="sb">`flagRender`</span> | <span class="sb">`bool`</span> | <span class="sb">`True`</span> | Render 2D matplotlib frames |
+| <span class="sb">`_seed`</span> | <span class="sb">`int`</span> | <span class="sb">`None`</span> | Random seed for reproducibility |
+| <span class="sb">`NAGENTSPARALLEL`</span> | <span class="sb">`int`</span> | <span class="sb">`1`</span> | Parallel processes for neuroevolution |
+| <span class="sb">`num_cpus`</span> (Ray) | <span class="sb">`int`</span> | auto | CPU cores for distributed training |
+| <span class="sb">`train_batch_size`</span> (Ray) | <span class="sb">`int`</span> | <span class="sb">`2000`</span> | RLlib batch size |
+| <span class="sb">`minibatch_size`</span> (PPO) | <span class="sb">`int`</span> | <span class="sb">`2000`</span> | Must be ≤ <span class="sb">`train_batch_size`</span> |
+| <span class="sb">`rollout_fragment_length`</span> (PPO) | <span class="sb">`int`</span> | <span class="sb">`1000`</span> | GAE rollout length |
+
+Environment variables: <span class="sb">`PYTHONWARNINGS=ignore::ResourceWarning`</span> recommended for MODFLOW subprocess cleanup.
+
+---
+
+<span class="gu">## Benchmarked Environments</span>
+
+| ENVTYPE | Action | Wells | Objective | Human-playable | Benchmark |
+|---------|--------|-------|-----------|:---:|:---:|
+| <span class="sb">`1s-d`</span> | Discrete | 1 fixed | Particle transport | ✅ | ✅ |
+| <span class="sb">`1r-d`</span> | Discrete | 1 random | Particle transport | ✅ | – |
+| <span class="sb">`2s-d`</span> | Discrete | 2 fixed | Particle transport | ✅ | ✅ |
+| <span class="sb">`2r-d`</span> | Discrete | 2 random | Particle transport | ✅ | – |
+| <span class="sb">`3s-d`</span> | Discrete | 3 fixed | Particle transport | ✅ | ✅ |
+| <span class="sb">`3r-d`</span> | Discrete | 3 random | Particle transport | ✅ | – |
+| <span class="sb">`1s-c`</span> / <span class="sb">`1r-c`</span> | Continuous | 1 | Multi-well control | – | – |
+| <span class="sb">`2s-c`</span> / <span class="sb">`2r-c`</span> | Continuous | 2 | Multi-well control | – | – |
+| <span class="sb">`3s-c`</span> / <span class="sb">`3r-c`</span> | Continuous | 3 | Multi-well control | – | – |
+| <span class="sb">`4s-c`</span> / <span class="sb">`4r-c`</span> | Continuous | 4 | Multi-well control | – | – |
+| <span class="sb">`5s-c`</span> / <span class="sb">`5s-c-cost`</span> / <span class="sb">`5r-c`</span> | Continuous | 5 | Cost-constrained | – | – |
+| <span class="sb">`6s-c`</span> / <span class="sb">`6r-c`</span> | Continuous | 6 | Multi-objective | – | – |
+| <span class="sb">`0s-d`</span> | Discrete (BMI) | – | Experimental (MODFLOW 6 BMI) | – | – |
+
+<span class="gs">**The objective in all transport environments:**</span> Safely transport a virtual particle from the western to the eastern boundary following advection. Protect wells from capture. Keep the particle out of head-boundary cells (north/south). Highest score = shortest route or closest to it.
+
+&lt;details&gt;
+&lt;summary&gt;Environment GIFs (16 variants)&lt;/summary&gt;
+
+| 1s-d | 2s-d | 3s-d |
+|------|------|------|
+| ![<span class="nt">1s-d</span>](<span class="na">flopyarcade/examples/environments/1s-d.gif</span>) | ![<span class="nt">2s-d</span>](<span class="na">flopyarcade/examples/environments/2s-d.gif</span>) | ![<span class="nt">3s-d</span>](<span class="na">flopyarcade/examples/environments/3s-d.gif</span>) |
+
+| 1r-d | 2r-d | 3r-d |
+|------|------|------|
+| ![<span class="nt">1r-d</span>](<span class="na">flopyarcade/examples/environments/1r-d.gif</span>) | ![<span class="nt">2r-d</span>](<span class="na">flopyarcade/examples/environments/2r-d.gif</span>) | ![<span class="nt">3r-d</span>](<span class="na">flopyarcade/examples/environments/3r-d.gif</span>) |
+
+| 1s-c | 2s-c | 3s-c |
+|------|------|------|
+| ![<span class="nt">1s-c</span>](<span class="na">flopyarcade/examples/environments/1s-c.gif</span>) | ![<span class="nt">2s-c</span>](<span class="na">flopyarcade/examples/environments/2s-c.gif</span>) | ![<span class="nt">3s-c</span>](<span class="na">flopyarcade/examples/environments/3s-c.gif</span>) |
+
+| 1r-c | 2r-c | 3r-c |
+|------|------|------|
+| ![<span class="nt">1r-c</span>](<span class="na">flopyarcade/examples/environments/1r-c.gif</span>) | ![<span class="nt">2r-c</span>](<span class="na">flopyarcade/examples/environments/2r-c.gif</span>) | ![<span class="nt">3r-c</span>](<span class="na">flopyarcade/examples/environments/3r-c.gif</span>) |
+
+| 4s-c | 4r-c | 5s-c |
+|------|------|------|
+| ![<span class="nt">4s-c</span>](<span class="na">flopyarcade/examples/environments/4s-c.gif</span>) | ![<span class="nt">4r-c</span>](<span class="na">flopyarcade/examples/environments/4r-c.gif</span>) | ![<span class="nt">5s-c</span>](<span class="na">flopyarcade/examples/environments/5s-c.gif</span>) |
+
+| 5s-c-cost | 5r-c | 6s-c |
+|------|------|------|
+| ![<span class="nt">5s-c-cost</span>](<span class="na">flopyarcade/examples/environments/5s-c-cost.gif</span>) | ![<span class="nt">5r-c</span>](<span class="na">flopyarcade/examples/environments/5r-c.gif</span>) | ![<span class="nt">6s-c</span>](<span class="na">flopyarcade/examples/environments/6s-c.gif</span>) |
+
+| 6r-c | 0s-d |
+|------|------|
+| ![<span class="nt">6r-c</span>](<span class="na">flopyarcade/examples/environments/6r-c.gif</span>) | (experimental) |
+
+&lt;/details&gt;
+
+---
+
+<span class="gu">## Benchmarks</span>
+
+Score comparison across four operator types on 1s-d, 2s-d, 3s-d:
+
+<span class="k">1.</span> Random actions
+<span class="k">2.</span> Inexperienced human
+<span class="k">3.</span> Experienced human
+<span class="k">4.</span> Trained deep neural network (policy model)
+
+<span class="k">&gt; </span><span class="ge">The optimized policy model significantly outperforms human control.</span>
+
+![<span class="nt">Benchmarks</span>](<span class="na">flopyarcade/examples/benchmarkcontrolexample.gif</span>)
+
+| Metric | Image |
+|--------|-------|
+| Average score evolution | ![<span class="nt">Evolutions</span>](<span class="na">flopyarcade/examples/benchmarks_averageEvolutions.png</span>) |
+| Operator scores | ![<span class="nt">Scores</span>](<span class="na">flopyarcade/examples/benchmarks_operatorScores.png</span>) |
+
+<span class="gs">**Reproduce:**</span>
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.train_rllib_apexdqn<span class="w"> </span>--envtype<span class="w"> </span>3s-d<span class="w"> </span>--cpus<span class="w"> </span><span class="m">16</span>
+<span class="sb">```</span>
+
+<span class="gs">**Monitor progress:**</span>
+
+<span class="sb">```bash</span>
+tensorboard<span class="w"> </span>--logdir<span class="w"> </span>/path/to/ray/logs
+<span class="sb">```</span>
+
+<span class="gs">**YouTube walkthroughs:**</span>
+
+| 3s-d | 2s-d | 1s-d |
+|------|------|------|
+| [<span class="nt">▶ Watch</span>](<span class="na">https://www.youtube.com/watch?v=LpQ8vY6zn78</span>) | [<span class="nt">▶ Watch</span>](<span class="na">https://www.youtube.com/watch?v=VOg-d8rdQH0</span>) | [<span class="nt">▶ Watch</span>](<span class="na">https://www.youtube.com/watch?v=eJ0YwvzvvXc</span>) |
+
+---
+
+<span class="gu">## Surrogates</span>
+
+<span class="k">&gt; </span><span class="ge">**Skip the solver.** Predict head fields and particle trajectories in &lt;4 ms using pre-computed Green&#39;s-function tables — no MODFLOW binary required at inference time.</span>
+
+The <span class="sb">`flopyarcade[surrogates]`</span> extra provides an <span class="gs">**exact linear-superposition surrogate**</span> for all 20 FloPyArcade environment types (1s-d through 6r-c). For steady-state, homogeneous aquifers the governing PDE is linear, so the head field is:
+
+&lt;latex&gt;h(\mathbf{p}) = h<span class="ge">_{\text{base}}(\mathbf{p}) + \sum_</span>{k=1}^{N} Q<span class="ge">_k \, G(\mathbf{p} \mid \mathbf{p}_</span>k)&lt;/latex&gt;
+
+The Green&#39;s table &lt;latex&gt;G&lt;/latex&gt; is pre-computed offline (2500 MODFLOW solves, ~80 s per env) and stored as a compressed <span class="sb">`.npz`</span>. At runtime, prediction is a simple bilinear interpolation + linear combination: <span class="gs">**&lt;4 ms, zero training, no ML framework**</span>.
+
+<span class="gu">### Install</span>
+
+<span class="sb">```bash</span>
+pip<span class="w"> </span>install<span class="w"> </span>flopyarcade<span class="o">[</span>surrogates<span class="o">]</span>
+<span class="sb">```</span>
+
+<span class="gu">### Quick start</span>
+
+<span class="sb">```python</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">flopyarcade</span><span class="w"> </span><span class="kn">import</span> <span class="n">FloPyEnv</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">flopyarcade.surrogates</span><span class="w"> </span><span class="kn">import</span> <span class="n">GreensSurrogate</span><span class="p">,</span> <span class="n">SurrogateBoost</span>
+
+<span class="c1"># Standard env (MODFLOW + MODPATH, ~44 ms/step)</span>
+<span class="n">env</span> <span class="o">=</span> <span class="n">FloPyEnv</span><span class="p">(</span><span class="n">ENVTYPE</span><span class="o">=</span><span class="s1">&#39;4s-c&#39;</span><span class="p">,</span> <span class="n">nRow</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">nCol</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+
+<span class="c1"># Surrogate env (Green&#39;s table + RK4 Darcy, ~3 ms/step, 11–15× faster)</span>
+<span class="n">surr</span> <span class="o">=</span> <span class="n">GreensSurrogate</span><span class="o">.</span><span class="n">from_env</span><span class="p">(</span><span class="s1">&#39;4s-c&#39;</span><span class="p">,</span> <span class="n">nrow</span><span class="o">=</span><span class="mi">100</span><span class="p">,</span> <span class="n">ncol</span><span class="o">=</span><span class="mi">100</span><span class="p">)</span>
+<span class="n">head</span> <span class="o">=</span> <span class="n">surr</span><span class="o">.</span><span class="n">predict_from_env</span><span class="p">(</span><span class="n">env</span><span class="p">)</span>  <span class="c1"># (100, 100) head field, &lt;3 ms</span>
+
+<span class="c1"># Hybrid boost: 9 fast surrogate steps + 1 real MODFLOW step</span>
+<span class="n">boost</span> <span class="o">=</span> <span class="n">SurrogateBoost</span><span class="p">(</span><span class="n">env</span><span class="p">,</span> <span class="n">fast_steps</span><span class="o">=</span><span class="mi">9</span><span class="p">)</span>
+<span class="n">obs</span><span class="p">,</span> <span class="n">rew</span><span class="p">,</span> <span class="n">done</span><span class="p">,</span> <span class="n">trunc</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">boost</span><span class="o">.</span><span class="n">reset</span><span class="p">(</span><span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
+<span class="n">obs</span><span class="p">,</span> <span class="n">rew</span><span class="p">,</span> <span class="n">done</span><span class="p">,</span> <span class="n">trunc</span><span class="p">,</span> <span class="n">info</span> <span class="o">=</span> <span class="n">boost</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="s1">&#39;up&#39;</span><span class="p">)</span>
+<span class="sb">```</span>
+
+<span class="gu">### Build custom tables</span>
+
+<span class="sb">```bash</span>
+<span class="c1"># Single environment</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.surrogates.greens_build<span class="w"> </span>--envtype<span class="w"> </span>6r-c<span class="w"> </span>--ngrid<span class="w"> </span><span class="m">50</span>
+
+<span class="c1"># All 20 environments (~11 min, 113 MB output)</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.surrogates.greens_build<span class="w"> </span>--all<span class="w"> </span>--ngrid<span class="w"> </span><span class="m">50</span>
+<span class="sb">```</span>
+
+<span class="gu">### Accuracy &amp; speed</span>
+
+| Env type | Surrogate head RMSE | Speedup | Table size |
+|----------|---------------------|---------|------------|
+| 1s-d – 3r-c (no helper wells) | 0.0 m (exact) | 127× | 32 KB |
+| 4s-c / 4r-c / 5s-c / 5r-c | 0.01–0.12 m | 11–15× | 14 MB |
+| 6s-c / 6r-c | 0.12 m | 11–15× | 14 MB |
+
+<span class="gs">**Total package data:**</span> 113 MB (all 20 envs, float32 compressed)
+
+<span class="gu">### Module layout</span>
+
+| Module | Purpose |
+|--------|---------|
+| <span class="sb">`flopyarcade.surrogates.greens_predict`</span> | <span class="sb">`GreensSurrogate`</span> (load + predict) and <span class="sb">`rk4_darcy_step`</span> (particle advection) |
+| <span class="sb">`flopyarcade.surrogates.greens_lookup`</span> | <span class="sb">`GreensLookupTable`</span> for discrete-state envs (exact dict lookup) |
+| <span class="sb">`flopyarcade.surrogates.greens_build`</span> | CLI to build <span class="sb">`.npz`</span> tables from MODFLOW |
+| <span class="sb">`flopyarcade.surrogates.surrogate_boost`</span> | <span class="sb">`SurrogateBoost`</span> (hybrid fast/real step wrapper) |
+| <span class="sb">`flopyarcade.surrogates/data/`</span> | Pre-built <span class="sb">`.npz`</span> tables (20 files, 113 MB) |
+
+---
+
+<span class="gu">## 3D Visualization</span>
+
+<span class="sb">`render3d.py`</span> and <span class="sb">`play3d.py`</span> provide a cinematic 3D rendering pipeline via <span class="sb">`pyrender`</span>:
+
+<span class="k">-</span><span class="w"> </span>Dark theme with dramatic lighting
+<span class="k">-</span><span class="w"> </span>Glow particles along flow paths
+<span class="k">-</span><span class="w"> </span>Comet-style trajectory trail
+<span class="k">-</span><span class="w"> </span>3D well visualization
+<span class="k">-</span><span class="w"> </span>Camera orbit (mouse drag)
+<span class="k">-</span><span class="w"> </span>Game HUD overlay (score, step, reward)
+<span class="k">-</span><span class="w"> </span>Flow arrows on the surface
+
+<span class="sb">```bash</span>
+python<span class="w"> </span>-m<span class="w"> </span>flopyarcade.play3d<span class="w"> </span>--envtype<span class="w"> </span>3s-d
+<span class="sb">```</span>
+
+![<span class="nt">3D environment</span>](<span class="na">flopyarcade/examples/envtypes_3d.gif</span>)
+
+---
+
+<span class="gu">## Standalone Executables</span>
+
+Skip the Python install entirely — download a self-contained binary:
+
+<span class="gu">### Linux x86-64</span>
+
+<span class="sb">```bash</span>
+<span class="c1"># From GitHub Releases</span>
+wget<span class="w"> </span>https://github.com/philipphoehn/flopyarcade/releases/download/latest/FloPyArcadePlay
+chmod<span class="w"> </span>+x<span class="w"> </span>FloPyArcadePlay
+./FloPyArcadePlay
+<span class="sb">```</span>
+
+Runs headless or with display (auto-detects). No Python, pip, or system dependencies required.
+
+<span class="gu">### Windows</span>
+
+Download pre-built EXEs from [<span class="nt">GitHub Releases</span>](<span class="na">https://github.com/philipphoehn/flopyarcade/releases</span>):
+
+<span class="k">-</span><span class="w"> </span><span class="sb">`FloPyArcadePlay.exe`</span> (ENV 1s-d / 2s-d / 3s-d variants)
+
+<span class="gu">### macOS</span>
+
+Built via PyInstaller. See [<span class="sb">`build-branch/`</span>](build-branch/) for the build workflow.
+
+---
+
+<span class="gu">## Testing</span>
+
+<span class="sb">```bash</span>
+<span class="c1"># Fast suite (CI, ~30 s)</span>
+pytest<span class="w"> </span>flopyarcade/tests/<span class="w"> </span>-m<span class="w"> </span><span class="s2">&quot;not slow&quot;</span><span class="w"> </span>-v<span class="w"> </span>--timeout<span class="o">=</span><span class="m">1800</span>
+
+<span class="c1"># Full suite including Ray integration (~2 min)</span>
+pytest<span class="w"> </span>flopyarcade/tests/<span class="w"> </span>-v<span class="w"> </span>--timeout<span class="o">=</span><span class="m">3000</span>
+
+<span class="c1"># Single file</span>
+pytest<span class="w"> </span>flopyarcade/tests/test_rllib_cpu.py<span class="w"> </span>-v
+<span class="sb">```</span>
+
+| Tier | Markers | Time | Coverage |
+|------|---------|------|----------|
+| Fast | default | ~30 s | Unit, mock RLlib, render3d, regression |
+| Slow | <span class="sb">`@pytest.mark.slow`</span> | ~2 min | Real Ray/RLlib 1-iteration training (DQN, PPO, APPO, IMPALA) |
+
+---
+
+<span class="gu">## Contributing</span>
+
+Pull requests and constructive discussions are welcome.
+
+<span class="gs">**Flow:**</span>
+<span class="k">1.</span> Fork → create a branch from <span class="sb">`master`</span>
+<span class="k">2.</span> Make your changes
+<span class="k">3.</span> Run the test suite: <span class="sb">`pytest flopyarcade/tests/ -m &quot;not slow&quot;`</span>
+<span class="k">4.</span> Open a Pull Request
+<span class="k">5.</span> For major changes, open an issue first to discuss
+
+<span class="gs">**Guidelines:**</span>
+<span class="k">-</span><span class="w"> </span>PEP-8 compliant (recommended, not strictly enforced)
+<span class="k">-</span><span class="w"> </span>All new features require tests
+<span class="k">-</span><span class="w"> </span>No breaking changes to the Gymnasium API surface without discussion
+<span class="k">-</span><span class="w"> </span>Keep the <span class="sb">`ENVTYPE`</span> string contract stable (downstream scripts depend on it)
+
+---
+
+<span class="gu">## What&#39;s Next</span>
+
+See [<span class="nt">ROADMAP.md</span>](<span class="na">ROADMAP.md</span>) for the full prioritized backlog. Highlights:
+
+<span class="k">- [ ]</span> MODFLOW 6 BMI: in-memory data exchange (eliminate disk I/O)
+<span class="k">- [ ]</span> Distributed training on GPU clusters via Ray
+<span class="k">- [ ]</span> Continuous-action benchmarks (PPO / SAC)
+<span class="k">- [ ]</span> Multi-aquifer / 3D environment types
+<span class="k">- [ ]</span> Web-based playground (Browser WASM)
+<span class="k">- [ ]</span> Agent benchmark leaderboard API
+
+---
+
+<span class="gu">## Citing</span>
+
+<span class="sb">```bibtex</span>
+<span class="nc">@misc</span><span class="p">{</span><span class="nl">FloPyArcade</span><span class="p">,</span>
+<span class="w">  </span><span class="na">author</span><span class="w">       </span><span class="p">=</span><span class="w"> </span><span class="s">{Hoehn, Philipp}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">title</span><span class="w">        </span><span class="p">=</span><span class="w"> </span><span class="s">{FloPyArcade: Simulated groundwater environments for reinforcement learning}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">year</span><span class="w">         </span><span class="p">=</span><span class="w"> </span><span class="s">{2020}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">publisher</span><span class="w">    </span><span class="p">=</span><span class="w"> </span><span class="s">{GitHub}</span><span class="p">,</span>
+<span class="w">  </span><span class="na">howpublished</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="s">{\url{https://github.com/philipphoehn/flopyarcade}}</span><span class="p">,</span>
+<span class="p">}</span>
+<span class="sb">```</span>
+
+Preprint: [<span class="nt">preprint_FloPyArcade.pdf</span>](<span class="na">preprint_FloPyArcade.pdf</span>)
+
+---
+
+<span class="gu">## License</span>
+
+[<span class="nt">GNU GPLv3</span>](<span class="na">LICENSE</span>)
+
+---
+
+<span class="gu">## Acknowledgements</span>
+
+<span class="k">-</span><span class="w"> </span>[<span class="nt">FloPy</span>](<span class="na">https://github.com/modflowpy/flopy/</span>) — MODFLOW Python interface
+<span class="k">-</span><span class="w"> </span>[<span class="nt">MODFLOW</span>](<span class="na">https://www.usgs.gov/mission-areas/water-resources/science/modflow-and-related-programs</span>) — USGS groundwater flow models
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Ray / RLlib</span>](<span class="na">https://docs.ray.io/</span>) — distributed RL framework
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Gymnasium</span>](<span class="na">https://gymnasium.farama.org/</span>) — RL environment standard
+<span class="k">-</span><span class="w"> </span>[<span class="nt">TensorFlow</span>](<span class="na">https://www.tensorflow.org/</span>) / [<span class="nt">Keras</span>](<span class="na">https://keras.io/</span>) — deep learning
+<span class="k">-</span><span class="w"> </span>[<span class="nt">NumPy</span>](<span class="na">https://numpy.org/</span>) — scientific computing
+<span class="k">-</span><span class="w"> </span>[<span class="nt">Pygame</span>](<span class="na">https://www.pygame.org/</span>) — 2D rendering
+<span class="k">-</span><span class="w"> </span>[<span class="nt">pyrender</span>](<span class="na">https://github.com/mmatl/pyrender</span>) — 3D rendering
+<span class="k">-</span><span class="w"> </span>[<span class="nt">pythonprogramming.net</span>](<span class="na">https://pythonprogramming.net/</span>) &amp; [<span class="nt">sentdex</span>](<span class="na">https://www.youtube.com/user/sentdex</span>) — RL tutorials
+
+---
+
+<span class="gu">## Author</span>
+
+<span class="gs">**Philipp Hoehn**</span>
+
+<span class="k">-</span><span class="w"> </span>📧 [<span class="nt">philipp.hoehn@yahoo.com</span>](<span class="na">mailto:philipp.hoehn@yahoo.com</span>)
+<span class="k">-</span><span class="w"> </span>🎓 [<span class="nt">philipp.hoehn@univie.ac.at</span>](<span class="na">mailto:philipp.hoehn@univie.ac.at</span>)
+<span class="k">-</span><span class="w"> </span>🔗 [<span class="nt">GitHub</span>](<span class="na">https://github.com/philipphoehn</span>)
+
+---
+
+<span class="ge">*FloPyArcade prioritises functional correctness and benchmark reproducibility. The core loop is intentionally minimal to stay transparent and easy to extend. Developed in spare time — contributions are what make it better.*</span>
+</pre></div>
+</div>
+<section id="flopyarcade-documentation">
+<h1>FloPyArcade Documentation<a class="headerlink" href="#flopyarcade-documentation" title="Link to this heading">¶</a></h1>
+<p>Simulated groundwater flow environments for reinforcement learning.
+Built on MODFLOW and Gymnasium, with support for 20+ environment types,
+Ray/RLlib integration, surrogate Green’s-function acceleration, and 3D visualization.</p>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="install.html#requirements">Requirements</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install.html#quick-install">Quick install</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install.html#fetching-large-artifacts">Fetching large artifacts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install.html#from-source">From source</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install.html#docker">Docker</a></li>
+<li class="toctree-l2"><a class="reference internal" href="install.html#verify-installation">Verify installation</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quickstart</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#create-an-environment">Create an environment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#take-a-step">Take a step</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#render">Render</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#train-with-a-simple-rl-loop">Train with a simple RL loop</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#train-with-ray-rllib">Train with Ray / RLlib</a></li>
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html#next-steps">Next steps</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/first_env.html">Tutorial: Your First Environment</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/first_env.html#step-1-install-and-verify">Step 1: Install and verify</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/first_env.html#step-2-create-the-environment">Step 2: Create the environment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/first_env.html#step-3-run-an-episode">Step 3: Run an episode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/first_env.html#step-4-visualise">Step 4: Visualise</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/first_env.html#step-5-try-a-different-environment">Step 5: Try a different environment</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/training_ray.html">Tutorial: Training with Ray / RLlib</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/training_ray.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/training_ray.html#training-script">Training script</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/training_ray.html#checkpoints">Checkpoints</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/surrogate_mode.html">Tutorial: Surrogate Green’s-Function Mode</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/surrogate_mode.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/surrogate_mode.html#using-surrogate-mode">Using surrogate mode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/surrogate_mode.html#building-your-own-tables">Building your own tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/surrogate_mode.html#when-to-use-surrogate-mode">When to use surrogate mode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="tutorials/surrogate_mode.html#when-not-to-use-it">When NOT to use it</a></li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API Reference</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#flopyarcade.FloPyAgent"><code class="docutils literal notranslate"><span class="pre">FloPyAgent</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#flopyarcade.FloPyArcade"><code class="docutils literal notranslate"><span class="pre">FloPyArcade</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#flopyarcade.FloPyEnv"><code class="docutils literal notranslate"><span class="pre">FloPyEnv</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#core-classes">Core classes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#module-flopyarcade.surrogates.greens_lookup">Surrogate module</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#module-flopyarcade.fetch">Fetch CLI</a></li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+</div>
+<section id="indices-and-tables">
+<h2>Indices and tables<a class="headerlink" href="#indices-and-tables" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p><a class="reference internal" href="genindex.html"><span class="std std-ref">Index</span></a></p></li>
+<li><p><a class="reference internal" href="py-modindex.html"><span class="std std-ref">Module Index</span></a></p></li>
+<li><p><a class="reference internal" href="search.html"><span class="std std-ref">Search Page</span></a></p></li>
+</ul>
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="#">FloPyArcade</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Getting Started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="quickstart.html">Quickstart</a></li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/first_env.html">Tutorial: Your First Environment</a></li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/training_ray.html">Tutorial: Training with Ray / RLlib</a></li>
+<li class="toctree-l1"><a class="reference internal" href="tutorials/surrogate_mode.html">Tutorial: Surrogate Green’s-Function Mode</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="api.html">API Reference</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="#">Documentation overview</a><ul>
+      <li>Next: <a href="install.html" title="next chapter">Installation</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;2024-2026, Philipp Hoehn.
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>
