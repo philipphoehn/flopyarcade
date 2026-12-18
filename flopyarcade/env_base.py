@@ -996,12 +996,22 @@ class EnvBaseMixin:
 
 
     def _step_run_surrogate(self):
-        """Surrogate step: predict head via Green's table + RK4 particle advection.
+        """Surrogate step: dispatch to appropriate fast solver.
 
-        Replaces runMODFLOW + runMODPATH + evaluateParticleTracking with:
-          1. GreensSurrogate.predict_from_env(self) -> head field (<4 ms)
-          2. rk4_darcy_step -> particle position (<1 ms)
+        Boundary-action envs (1s-d, 2s-d, 3s-d): use Direct LU solver
+        which correctly handles changing boundary conditions.
+
+        Well-position envs (4s-c, 6r-c, 4s-d): use Green's table + RK4.
         """
+        # Single-well envs: use Direct LU solver (handles boundary + position actions)
+        # Multi-well envs (4s-c, 6r-c): use Green's table (position-dependent)
+        n_helper = getattr(self, 'nHelperWells', 0)
+
+        if n_helper == 0:
+            # Use Direct LU solver — exact, correct for changing boundary heads
+            self.run_direct_solver()
+            return
+
         from flopyarcade.surrogates import rk4_darcy_step
 
         # 1. Predict head field
