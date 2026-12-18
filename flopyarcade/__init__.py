@@ -4,7 +4,7 @@ FloPyArcade.
 Simulated groundwater flow environments to test reinforcement learning algorithms.
 """
 
-__version__ = "0.7.36"
+__version__ = "0.7.39"
 __author__ = 'Philipp Hoehn'
 
 

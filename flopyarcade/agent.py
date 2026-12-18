@@ -1084,7 +1084,8 @@ class FloPyAgent:
                 self.gameReward += reward
                 if self.envSettings['RENDER']:
                     if not iGame % self.envSettings['RENDEREVERY']:
-                        if not done: env.render()
+                        if not done:
+                            env.render()
                 current_state = new_state
                 step += 1
                 if done:
@@ -1546,8 +1547,10 @@ class FloPyAgent:
             agentModel = model_from_json(json_config)
             agentModel.load_weights(modelPrefix + '.weights.h5')
         if not exists(modelPrefix + '.json'):
-            try: agentModel = load_model(modelPrefix + '.model', compile=compiled)
-            except: agentModel = load_model(modelPrefix + '.keras', compile=compiled)
+            try:
+                agentModel = load_model(modelPrefix + '.model', compile=compiled)
+            except:
+                agentModel = load_model(modelPrefix + '.keras', compile=compiled)
             json_config = agentModel.to_json()
             with open(modelPrefix + '.json', 'w') as json_file:
                 json_file.write(json_config)

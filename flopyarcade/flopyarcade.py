@@ -10,7 +10,7 @@
 # imports for environments
 
 # shared imports (single source of truth: _core.py)
-from ._core import *
+from ._core import *  # noqa: F403
 
 # TensorFlow/Keras (optional, for DQN/agent functionality)
 # https://stackoverflow.com/questions/40426502/is-there-a-way-to-suppress-the-messages-tensorflow-prints
@@ -39,10 +39,13 @@ from .modflow_runner import ModflowMixin
 from .modpath_runner import ModpathMixin
 from .mf6_prt_runner import MF6PRTMixin
 from .render import RenderMixin
+from .numba_solver import NumbaSolverMixin
+from .direct_solver import DirectSolverMixin
 
 
 class FloPyEnv(EnvBaseMixin, ActionsMixin, ObservationsMixin,
                 RewardMixin, ModflowMixin, MF6PRTMixin, ModpathMixin,
+                NumbaSolverMixin, DirectSolverMixin,
                 RenderMixin, gym.Env):
     """FloPyEnv - composed from mixin modules."""
 

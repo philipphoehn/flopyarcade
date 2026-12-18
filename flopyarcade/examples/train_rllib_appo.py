@@ -93,7 +93,6 @@ config = {
     "num_workers": args.cpus-2 if args.cpus >= 3 else args.cpus, # weird, but 16 workers on 16 cores failed to work
     "num_gpus": args.gpus,
     "framework": "tf",
-    "env": "my_env",
     "optimizer": {
             "max_weight_sync_delay": 40000,
             "num_replay_buffer_shards": 1,
@@ -312,7 +311,6 @@ if __name__ == "__main__":
             "num_workers": 1,
             "num_gpus": 0,
             "framework": "tf",
-            "env": "my_env",
             "optimizer": {
                     "max_weight_sync_delay": 400,
                     "num_replay_buffer_shards": 1,

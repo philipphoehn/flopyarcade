@@ -88,7 +88,8 @@ class TestConstrainedReward:
     def _make(self, min_head=0.5):
         spec = ConstraintSpec(min_head=min_head)
         dual = LagrangianDual(initial_lambda=1.0, learning_rate=0.1, max_lambda=10.0)
-        base_fn = lambda state: state.get("base", 1.0)
+        def base_fn(state):
+            return state.get("base", 1.0)
         cr = ConstrainedReward(base_fn, spec, dual)
         return cr, spec, dual
 
@@ -220,7 +221,8 @@ class TestZeroViolation:
     def test_all_penalties_zero(self):
         spec = ConstraintSpec(min_head=0.5)
         dual = LagrangianDual(initial_lambda=1.0, learning_rate=0.1, max_lambda=10.0)
-        base_fn = lambda s: s["base"]
+        def base_fn(s):
+            return s["base"]
         cr = ConstrainedReward(base_fn, spec, dual)
 
         steps = []

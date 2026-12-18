@@ -21,6 +21,7 @@
 | 10 | Migrate `test_cov_*` padding tests | All tests verify behaviour, not coverage % | M |
 | 11 | Surrogate auto-download CLI | `flopyarcade-fetch --surrogates` + SHA-256 verify | S |
 | 12 | `CONTRIBUTING.md` + issue templates | New contributor can run tests in < 10 min | S |
+| 13 | Wire Numba PCG + SciPy LU solvers into dispatch | solver_backend=numba or direct routes correctly; 6/6 tests pass | M | Done (feat/solver-dispatch) |
 
 ## v1.0.0 (Later)
 
