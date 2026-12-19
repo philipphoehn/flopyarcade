@@ -31,9 +31,8 @@ autodoc_default_options = {
     "show-inheritance": True,
 }
 
-# Only mock the HEAVY / optional dependencies. numpy, scipy, gymnasium and
-# matplotlib are installed for real in the RTD build (see .readthedocs.yaml)
-# so that env base classes can be imported and subclassed without error.
+# Only mock truly heavy/optional deps not installed in the RTD build.
+# Installed for real: sphinx, numpy, scipy, gymnasium, matplotlib, Pillow, numba
 autodoc_mock_imports = [
     "tensorflow",
     "tensorflow.keras",
@@ -45,20 +44,24 @@ autodoc_mock_imports = [
     "tensorflow.compat",
     "tensorflow.compat.v1",
     "flopy",
+    "flopy.mf6",
+    "flopy.mf6.modflow6",
+    "flopy.mf6.mfspec",
     "modpath",
     "ray",
     "ray.tune",
     "tune",
     "torch",
     "torch.nn",
-    "numba",
     "cupy",
     "onnx",
     "onnxruntime",
     "plotly",
-    "PIL",
     "h5py",
     "pathos",
+    "joblib",
+    "pandas",
+    "mlflow",
 ]
 
 exclude_patterns = ["_build"]

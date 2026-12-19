@@ -191,14 +191,6 @@ Fetch CLI
    :undoc-members:
    :show-inheritance:
 
-WebGL Viewer
-------------
-
-.. automodule:: flopyarcade.webgl_viewer
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Video Export
 ------------
 
@@ -415,14 +407,6 @@ Checkpoint Compare
    :undoc-members:
    :show-inheritance:
 
-Paired Test
------------
-
-.. automodule:: flopyarcade.paired_test
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Averaging Test
 --------------
 
@@ -447,26 +431,10 @@ Bench Drift
    :undoc-members:
    :show-inheritance:
 
-Surrogate Bayes Opt
--------------------
-
-.. automodule:: flopyarcade.surrogate_bayes_opt
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Trajectory Store
 ----------------
 
 .. automodule:: flopyarcade.trajectory_store
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-Transfer Heatmap
-----------------
-
-.. automodule:: flopyarcade.transfer_heatmap
    :members:
    :undoc-members:
    :show-inheritance:
@@ -511,26 +479,10 @@ Well Gantt
    :undoc-members:
    :show-inheritance:
 
-Ensemble Plot
--------------
-
-.. automodule:: flopyarcade.ensemble_plot
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 MLflow Integration
 ------------------
 
 .. automodule:: flopyarcade.mlflow_integration
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-ONNX Bench
-----------
-
-.. automodule:: flopyarcade.onnx_bench
    :members:
    :undoc-members:
    :show-inheritance:
@@ -543,34 +495,10 @@ Play 3D
    :undoc-members:
    :show-inheritance:
 
-Play Split
-----------
-
-.. automodule:: flopyarcade.play_split
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
 Ramdisk FS
 ----------
 
 .. automodule:: flopyarcade.ramdisk_fs
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-MF6 MP7 Runner
---------------
-
-.. automodule:: flopyarcade.mf6_mp7_runner
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
-MF6 PRT Runner
---------------
-
-.. automodule:: flopyarcade.mf6_prt_runner
    :members:
    :undoc-members:
    :show-inheritance:
@@ -590,12 +518,3 @@ Test Dataset
    :members:
    :undoc-members:
    :show-inheritance:
-
-Update Benchmarks
------------------
-
-.. automodule:: flopyarcade.update_benchmarks
-   :members:
-   :undoc-members:
-   :show-inheritance:
-
