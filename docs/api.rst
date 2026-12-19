@@ -6,7 +6,7 @@ Complete API documentation for all public classes, methods, and utilities.
 Core Environment
 ----------------
 
-.. autoclass:: flopyarcade.FloPyEnv
+.. autoclass:: flopyarcade.flopyarcade.FloPyEnv
    :members:
    :inherited-members:
    :show-inheritance:
@@ -38,7 +38,7 @@ Base Mixins
 Agent (Policy Networks)
 -----------------------
 
-.. autoclass:: flopyarcade.FloPyAgent
+.. autoclass:: flopyarcade.agent.FloPyAgent
    :members:
    :inherited-members:
    :show-inheritance:
@@ -46,7 +46,7 @@ Agent (Policy Networks)
 Arcade (Multi-Env Training)
 ---------------------------
 
-.. autoclass:: flopyarcade.FloPyArcade
+.. autoclass:: flopyarcade.arcade.FloPyArcade
    :members:
    :inherited-members:
    :show-inheritance:
