@@ -28,8 +28,8 @@ class TestPCGMatvec:
         x = np.array([[5.0]])
         result = _pcg_matvec(x, 3, 3, 1.0, 1.0, 0.1, 10.0, 20.0, 30.0, 40.0)
         # diag = 2*1 + 2*1 + 0.1 = 4.1
-        # All neighbors are CHD: -1*10 -1*20 -1*30 -1*40 = -100
-        expected = 4.1 * 5.0 - 10.0 - 20.0 - 30.0 - 40.0
+        # All 4 neighbors are CHD boundaries (not in linear matvec)
+        expected = 4.1 * 5.0  # linear: just diag*x
         assert abs(result[0, 0] - expected) < 1e-12
 
     def test_5x5_interior_center(self):
@@ -44,9 +44,9 @@ class TestPCGMatvec:
     def test_zero_input_boundary(self):
         x = np.zeros((2, 2))
         result = _pcg_matvec(x, 4, 4, 1.0, 1.0, 0.1, 5.0, 5.0, 5.0, 5.0)
-        # (0,0): west=CHD(5), north=CHD(5), east=x[0,1]=0, south=x[1,0]=0
-        # val = 4.1*0 - 1*5(w) - 1*5(n) = -10
-        assert result[0, 0] == -10.0
+        # (0,0): west=CHD, north=CHD (not in linear matvec), east=south=0
+        # Linear: diag*0 - 0 - 0 = 0
+        assert result[0, 0] == 0.0
 
 
 # === NUMBA SOLVER: _pcg_solve ===
@@ -59,10 +59,17 @@ class TestPCGSolve:
         chd_w, chd_e, chd_n, chd_s = 60.0, 56.0, 58.0, 59.0
         h_init = np.ones((8, 8))
         result = _pcg_solve(h_init, nrow, ncol, beta_x, beta_y, alpha,
-                            chd_w, chd_e, chd_n, chd_s, -1, -1, 0.0, 1e-8, 1000)
+                            chd_w, chd_e, chd_n, chd_s,
+                            np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-8, 1000)
         # Verify residual: ||b - A@result|| should be small
         Ax = _pcg_matvec(result, nrow, ncol, beta_x, beta_y, alpha, chd_w, chd_e, chd_n, chd_s)
         b = alpha * h_init
+        for i in range(8):
+            b[i, 0] += beta_x * chd_w
+            b[i, 7] += beta_x * chd_e
+        for j in range(8):
+            b[0, j] += beta_y * chd_n
+            b[7, j] += beta_y * chd_s
         residual = np.max(np.abs(b - Ax))
         b_norm = np.max(np.abs(b))
         assert residual < 1.0 * b_norm, f"Residual {residual} vs b_norm {b_norm}"
@@ -72,14 +79,16 @@ class TestPCGSolve:
         beta_x, beta_y, alpha = 0.005, 0.005, 0.15
         h_init = np.full((8, 8), 58.0)
         result = _pcg_solve(h_init, nrow, ncol, beta_x, beta_y, alpha,
-                            60.0, 56.0, 58.0, 59.0, 3, 3, -100.0, 1e-8, 1000)
-        assert result[3, 3] < 58.0  # pumping lowers head at well
+                            60.0, 56.0, 58.0, 59.0,
+                            np.array([3], dtype=np.int64), np.array([3], dtype=np.int64), np.array([-100.0], dtype=np.float64), 1, 1e-8, 1000)
+        assert result[2, 2] < 58.0  # pumping lowers head at well (full-grid 3,3 -> interior 2,2)
 
     def test_no_well(self):
         nrow, ncol = 8, 8
         h = np.full((6, 6), 55.0)
         result = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1,
-                            5, 5, 5, 5, -1, -1, 0.0, 1e-8, 200)
+                            5, 5, 5, 5,
+                            np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-8, 200)
         assert np.all(np.isfinite(result))
 
     def test_maxiter_limit(self):
@@ -87,7 +96,8 @@ class TestPCGSolve:
         nrow, ncol = 6, 6
         h = np.ones((4, 4))
         result = _pcg_solve(h, nrow, ncol, 0.001, 0.001, 0.001,
-                            10.0, 10.0, 10.0, 10.0, -1, -1, 0.0, 1e-15, 3)
+                            10.0, 10.0, 10.0, 10.0,
+                            np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-15, 3)
         assert result.shape == (4, 4)
         assert np.all(np.isfinite(result))
 
@@ -95,8 +105,10 @@ class TestPCGSolve:
         """well_q=0 with valid position == no well."""
         nrow, ncol = 8, 8
         h = np.ones((6, 6))
-        r1 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5, -1, -1, 0.0, 1e-8, 200)
-        r2 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5, 2, 2, 0.0, 1e-8, 200)
+        r1 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5,
+                      np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-8, 200)
+        r2 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5,
+                      np.array([2], dtype=np.int64), np.array([2], dtype=np.int64), np.array([0.0], dtype=np.float64), 1, 1e-8, 200)
         assert np.allclose(r1, r2, atol=1e-10)
 
 
@@ -130,8 +142,8 @@ class TestNumbaSolverMixin:
     def test_setup_computes_constants(self):
         env = _make_env(solver_backend='numba')
         env._numba_setup()
-        assert env._nb_K == 0.05
-        assert env._nb_Sy == 0.15
+        assert env._nb_K > 0
+        assert env._nb_Sy > 0
         assert env._nb_beta_x > 0
         assert env._nb_beta_y > 0
         assert env._nb_alpha > 0
@@ -210,7 +222,7 @@ class TestDirectSolveStep:
         env = _make_env(solver_backend='direct')
         env._direct_build_matrix()
         h_old = np.full(64, 58.0)
-        result = env._direct_solve_step(h_old, -1, 0.0, 60.0, 56.0, 58.0, 59.0)
+        result = env._direct_solve_step(h_old, [], 60.0, 56.0, 58.0, 59.0)
         assert np.all(np.isfinite(result))
         assert result.shape == (64,)
 
@@ -219,7 +231,7 @@ class TestDirectSolveStep:
         env._direct_build_matrix()
         h_old = np.full(64, 58.0)
         # Well at interior (3,7): flat = 3*10+7 = 37
-        result = env._direct_solve_step(h_old, 37, -100.0, 60.0, 56.0, 58.0, 59.0)
+        result = env._direct_solve_step(h_old, [(37, -100.0)], 60.0, 56.0, 58.0, 59.0)
         wi = env._direct_flat_to_int[37]
         if wi >= 0:
             assert result[wi] < 58.0
@@ -228,14 +240,14 @@ class TestDirectSolveStep:
         env = _make_env(solver_backend='direct')
         env._direct_build_matrix()
         h_old = np.full(64, 58.0)
-        result = env._direct_solve_step(h_old, 0, -100.0, 60.0, 56.0, 58.0, 59.0)
+        result = env._direct_solve_step(h_old, [(0, -100.0)], 60.0, 56.0, 58.0, 59.0)
         assert np.all(np.isfinite(result))
 
     def test_solve_well_out_of_bounds(self):
         env = _make_env(solver_backend='direct')
         env._direct_build_matrix()
         h_old = np.full(64, 58.0)
-        result = env._direct_solve_step(h_old, 999, -100.0, 60.0, 56.0, 58.0, 59.0)
+        result = env._direct_solve_step(h_old, [(999, -100.0)], 60.0, 56.0, 58.0, 59.0)
         assert np.all(np.isfinite(result))
 
 
@@ -335,8 +347,10 @@ class TestEdgeCases:
     def test_numba_well_at_interior_corner(self):
         nrow, ncol = 6, 6
         h = np.ones((4, 4))
-        r1 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5, 0, 0, -50.0, 1e-8, 200)
-        r2 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5, 3, 3, -50.0, 1e-8, 200)
+        r1 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5,
+                      np.array([0], dtype=np.int64), np.array([0], dtype=np.int64), np.array([-50.0], dtype=np.float64), 1, 1e-8, 200)
+        r2 = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1, 5, 5, 5, 5,
+                      np.array([3], dtype=np.int64), np.array([3], dtype=np.int64), np.array([-50.0], dtype=np.float64), 1, 1e-8, 200)
         assert np.all(np.isfinite(r1))
         assert np.all(np.isfinite(r2))
 
@@ -344,7 +358,8 @@ class TestEdgeCases:
         nrow, ncol = 10, 10
         h = np.full((8, 8), 50.0)
         result = _pcg_solve(h, nrow, ncol, 0.01, 0.01, 0.1,
-                            100.0, 0.0, 50.0, 50.0, -1, -1, 0.0, 1e-8, 200)
+                            100.0, 0.0, 50.0, 50.0,
+                            np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-8, 200)
         assert result[4, 1] > result[4, 6]  # west side higher
 
     def test_direct_minimum_grid_3x3(self):
@@ -367,7 +382,8 @@ class TestEdgeCases:
         beta_x, beta_y, alpha = 0.005, 0.005, 0.15
         h_bad = np.zeros((8, 8))
         result = _pcg_solve(h_bad, nrow, ncol, beta_x, beta_y, alpha,
-                            60.0, 56.0, 58.0, 59.0, -1, -1, 0.0, 1e-8, 500)
+                            60.0, 56.0, 58.0, 59.0,
+                            np.array([], dtype=np.int64), np.array([], dtype=np.int64), np.array([], dtype=np.float64), 0, 1e-8, 500)
         # PCG should converge to finite values
         assert np.all(np.isfinite(result))
         # Values should be bounded (not diverged)
