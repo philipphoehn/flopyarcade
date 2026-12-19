@@ -29,43 +29,51 @@ from typing import Optional
 
 import numpy as np
 
-# Default colormap (128 stops, R-G-B 0-1)
+# P1: Colormap matching 2D render (matplotlib 'terrain')
 def _build_colormap(n: int = 128) -> list:
-    """Build the FloPyArcade terrain colormap."""
-    colors = []
-    for i in range(n):
-        t = i / (n - 1)
-        if t < 0.4:
-            # deep blue to teal
-            r = 0.02 * (1 - t / 0.4)
-            g = 0.05 + 0.45 * (t / 0.4)
-            b = 0.25 + 0.25 * (t / 0.4)
-        elif t < 0.7:
-            # teal to yellow
-            tt = (t - 0.4) / 0.3
-            r = 0.0 + 0.9 * tt
-            g = 0.5 + 0.3 * tt
-            b = 0.5 - 0.3 * tt
-        else:
-            # yellow to white
-            tt = (t - 0.7) / 0.3
-            r = 0.9 + 0.1 * tt
-            g = 0.8 + 0.2 * tt
-            b = 0.2 + 0.8 * tt
-        colors.append([round(r, 4), round(g, 4), round(b, 4)])
-    return colors
+    """Sample matplotlib's 'terrain' colormap (matches render.py pcolormesh)."""
+    try:
+        from matplotlib import colormaps
+        cm = colormaps['terrain']
+        vals = np.linspace(0, 1, n)
+        rgba = cm(vals)  # (n, 4) RGBA float array
+        return [[round(float(rgba[i][0]), 4), round(float(rgba[i][1]), 4), round(float(rgba[i][2]), 4)] for i in range(n)]
+    except (ImportError, KeyError):
+        # Fallback: approximate terrain gradient
+        colors = []
+        for i in range(n):
+            t = i / (n - 1)
+            if t < 0.3:
+                r, g, b = 0.13, 0.35, 0.55
+            elif t < 0.6:
+                r, g, b = 0.3, 0.6, 0.4
+            else:
+                r, g, b = 0.9, 0.85, 0.7
+            colors.append([r, g, b])
+        return colors
 
 
 class WebGLViewer:
     """Serves the 3D WebGL viewer with a JSON data API."""
 
     def __init__(self, env, port: int = 8899, host: str = "127.0.0.1",
-                 nsteps: int = 200, fps: int = 30):
+                 nsteps: int = 200, fps: int = 30,
+                 vmin: float = None, vmax: float = None,
+                 zexag: float = 1.0):
         self.env = env
         self.port = port
         self.host = host
         self.nsteps = nsteps
         self.fps = fps
+        # P4: Fixed head range (try env attrs, then CLI, then auto)
+        self.vmin = vmin
+        self.vmax = vmax
+        if self.vmin is None:
+            self.vmin = getattr(env, 'chd_east', None)
+        if self.vmax is None:
+            self.vmax = getattr(env, 'chd_west', None)
+        # D9: Vertical exaggeration
+        self.zexag = float(zexag)
         # D5: Try env's colormap first, fall back to built-in
         self.colormap = None
         _env_cm = getattr(env, 'colormap', None) or getattr(env, 'get_colormap', lambda: None)()
@@ -96,7 +104,7 @@ class WebGLViewer:
         return float(ztop), float(zbot)
 
     def _current_heads(self) -> np.ndarray:
-        """Get current head field as 2D array (nrow x ncol)."""
+        """Get current head field as 2D array (nrow x ncol). 999.0 → NaN (P3)."""
         h = None
         for attr in ('head', 'Head', 'h', 'heads'):
             h = getattr(self.env, attr, None)
@@ -104,7 +112,10 @@ class WebGLViewer:
                 break
         if h is None:
             return None
-        return np.asarray(h, dtype=np.float64).reshape(self._grid_dims())
+        arr = np.asarray(h, dtype=np.float64).reshape(self._grid_dims())
+        # P3: mask inactive cells (999.0 sentinel) as NaN so JS skips them
+        arr[arr == 999.0] = np.nan
+        return arr
 
     def _current_trajectory(self) -> list:
         """Get particle trajectory as list of [x, y, z]."""
@@ -151,8 +162,17 @@ class WebGLViewer:
                 "totalSteps": self.nsteps,
             }
 
-        hmin = float(heads.min())
-        hmax = float(heads.max())
+        # P4: Use fixed range if set, else auto from data
+        hmin = float(np.nanmin(heads))
+        hmax = float(np.nanmax(heads))
+        if self.vmin is not None:
+            hmin = float(self.vmin)
+        if self.vmax is not None:
+            hmax = float(self.vmax)
+
+        # D11: Grid origin offsets (match 2D render minX/minY)
+        minx = getattr(self.env, 'minX', 0.0) or 0.0
+        miny = getattr(self.env, 'minY', 0.0) or 0.0
 
         data = {
             "nrow": nrow,
@@ -161,8 +181,10 @@ class WebGLViewer:
             "extentY": ey,
             "zTop": ztop,
             "zBot": zbot,
-            "zExaggeration": 1.0,
-            "heads": heads.tolist(),
+            "zExaggeration": self.zexag,
+            "minX": float(minx),
+            "minY": float(miny),
+            "heads": [[(None if np.isnan(v) else round(float(v), 4)) for v in row] for row in heads],
             "headMin": hmin,
             "headMax": hmax,
             "trajectory": self._current_trajectory(),
@@ -322,6 +344,12 @@ def main():
     parser.add_argument("--solver-backend", default=None,
                         choices=[None, "numba", "direct"],
                         help="Solver backend")
+    parser.add_argument("--vmin", type=float, default=None,
+                        help="Fixed head minimum (match 2D render vmin)")
+    parser.add_argument("--vmax", type=float, default=None,
+                        help="Fixed head maximum (match 2D render vmax)")
+    parser.add_argument("--zexag", type=float, default=1.0,
+                        help="Vertical exaggeration factor (default 1.0)")
     args = parser.parse_args()
 
     # Try real env, fall back to a simple synthetic env
@@ -345,7 +373,8 @@ def main():
         print(f"  Env: synthetic {args.nrow or 25}x{args.ncol or 25}")
 
     viewer = WebGLViewer(env, port=args.port, host=args.host,
-                         nsteps=args.nsteps, fps=args.fps)
+                         nsteps=args.nsteps, fps=args.fps,
+                         vmin=args.vmin, vmax=args.vmax, zexag=args.zexag)
     viewer.start(block=True)
 
 

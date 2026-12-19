@@ -132,8 +132,8 @@ class TestViewerData:
     def test_head_min_max_consistent(self, viewer):
         data = viewer._make_frame_data()
         flat = [v for row in data['heads'] for v in row]
-        assert abs(data['headMin'] - min(flat)) < 1e-6
-        assert abs(data['headMax'] - max(flat)) < 1e-6
+        assert abs(data['headMin'] - min(flat)) < 1e-3  # 4dp rounding in JSON
+        assert abs(data['headMax'] - max(flat)) < 1e-3  # 4dp rounding in JSON
 
     def test_colormap_not_in_frame(self, viewer):
         """Colormap is served via /api/colormap, not in per-frame data (perf)."""
