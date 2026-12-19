@@ -2504,8 +2504,7 @@ class RenderMixin:
         fig.canvas.draw()
         width, height = fig.canvas.get_width_height()
         image_array = frombuffer(
-            fig.canvas.tostring_argb(), dtype=uint8
-            # fig.canvas.tostring_rgb(), dtype=uint8
+            bytes(fig.canvas.buffer_rgba()), dtype=uint8
         ).reshape(height, width, 4)
         return image_array
 
