@@ -58,4 +58,15 @@ except ImportError:
         print(f'flopyarcade WARNING: FloPyAgent unavailable: {e}')
         FloPyAgent = None
 
-__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent']
+# In-process solvers (optional: require numba / scipy)
+try:
+    from .numba_solver import NumbaSolverMixin
+except ImportError:
+    NumbaSolverMixin = None
+
+try:
+    from .direct_solver import DirectSolverMixin
+except ImportError:
+    DirectSolverMixin = None
+
+__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin']
