@@ -100,6 +100,8 @@ parser.add_argument('--checkpointevery', default=10, type=int,
     help='integer defining the number of games between automatic checkpoints (0 to disable)')
 parser.add_argument('--resume', default=None, type=str,
     help='path to checkpoint directory to resume training from')
+parser.add_argument('--solver-backend', default=None, choices=[None, 'numba', 'direct'],
+    help='in-process solver: numba (PCG) or direct (SuperLU). Default: MODFLOW subprocess')
 args, _ = parser.parse_known_args()
 
 
@@ -118,6 +120,7 @@ envSettings = {
     'PATHMF2005': args.pathmf2005,                      # string of local path to MODFLOW 2005 executable
     'PATHMP6': args.pathmp6,                            # string of local path to MODPATH 6 executable
     'SURROGATESIMULATOR': args.surrogatesimulator,      # currently unavailable
+    'SOLVERBACKEND': args.solver_backend,               # in-process solver: numba, direct, or None (MODFLOW)
 }
 
 # hyperparameters
@@ -161,7 +164,8 @@ def main(envSettings, hyParams):
         envSettings['MODELNAME'],
         flagRender=envSettings['RENDER'],
         NAGENTSTEPS=hyParams['NAGENTSTEPS'],
-        OBSPREP=hyParams['NNTYPE'])
+        OBSPREP=hyParams['NNTYPE'],
+        solver_backend=envSettings['SOLVERBACKEND'])
 
     # initializing agent
     agent = FloPyAgent(
