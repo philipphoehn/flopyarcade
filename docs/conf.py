@@ -2,7 +2,7 @@ import os
 import sys
 import types
 
-sys.path.insert(0, os.path.abspath('..'))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 project = "FloPyArcade"
 copyright = "2024-2026, Philipp Hoehn"
