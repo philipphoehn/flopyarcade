@@ -36,14 +36,14 @@ for _zip_name, _subfolder in [
 
 try:
     from .flopyarcade import FloPyEnv
-except ImportError as e:
+except Exception as e:
     print(f'flopyarcade WARNING: FloPyEnv unavailable: {e}')
     traceback.print_exc()
     FloPyEnv = None
 
 try:
     from .arcade import FloPyArcade
-except ImportError as e:
+except Exception as e:
     print(f'flopyarcade WARNING: FloPyArcade unavailable: {e}')
     FloPyArcade = None
 
@@ -51,29 +51,29 @@ except ImportError as e:
 FloPyAgent = None
 try:
     from flopyarcade_solvers import FloPyAgent
-except ImportError:
+except Exception:
     try:
         from .agent import FloPyAgent
-    except ImportError as e:
+    except Exception as e:
         print(f'flopyarcade WARNING: FloPyAgent unavailable: {e}')
         FloPyAgent = None
 
 # In-process solvers (optional: require numba / scipy)
 try:
     from .numba_solver import NumbaSolverMixin
-except ImportError:
+except Exception:
     NumbaSolverMixin = None
 
 try:
     from .direct_solver import DirectSolverMixin
-except ImportError:
+except Exception:
     DirectSolverMixin = None
 
 
 # Surrogate boost (optional)
 try:
     from .surrogate_boost import SurrogateBoost
-except ImportError:
+except Exception:
     SurrogateBoost = None
 
 __all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin', 'SurrogateBoost']
