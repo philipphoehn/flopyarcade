@@ -281,6 +281,7 @@ def run_benchmark(
     n_steps: int = 200,
     verbose: bool = True,
     output_path: Optional[str] = None,
+    solver_backend: Optional[str] = None,
 ) -> dict:
     """Run N games with a loaded model and return reward statistics.
 
@@ -292,6 +293,7 @@ def run_benchmark(
         n_steps: Max steps per game.
         verbose: Print progress every 5%.
         output_path: Optional path to save JSON results.
+        solver_backend: Optional solver backend ('numba' or 'direct'). Default: MODFLOW subprocess.
 
     Returns:
         dict with statistics: mean, std, min, max, median, pct_nonzero,
@@ -310,7 +312,7 @@ def run_benchmark(
     if verbose:
         print(f'  Model loaded: {type(model).__name__}', flush=True)
 
-    arcade = FloPyArcade(agent=model, ENVTYPE=envtype, flagRender=False, NAGENTSTEPS=n_steps)
+    arcade = FloPyArcade(agent=model, ENVTYPE=envtype, flagRender=False, NAGENTSTEPS=n_steps, solverBackend=solver_backend)
 
     rewards = []
     timestamps = []
@@ -386,6 +388,8 @@ def main():
                         help='Path to save JSON results')
     parser.add_argument('--quiet', action='store_true',
                         help='Suppress progress output')
+    parser.add_argument('--solver-backend', default=None, choices=[None, 'numba', 'direct'],
+                        help='Alternative solver: numba (PCG) or direct (SuperLU). Default: MODFLOW subprocess.')
     args = parser.parse_args()
 
     results = run_benchmark(
@@ -396,6 +400,7 @@ def main():
         n_steps=args.steps,
         verbose=not args.quiet,
         output_path=args.output,
+        solver_backend=args.solver_backend,
     )
 
     # Print final JSON summary to stdout (for CI capture)
