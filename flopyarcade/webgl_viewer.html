@@ -113,7 +113,7 @@ const trajGeo = new THREE.BufferGeometry();
 trajGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
 trajGeo.setDrawRange(0, 0);
 trajGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
-const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2, vertexColors: false }));
+const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xff44ff, linewidth: 1, vertexColors: true }));
 trajLine.visible = false;
 scene.add(trajLine);
 const tipSphere = new THREE.Mesh(
@@ -141,7 +141,9 @@ const pzGeo = new THREE.BufferGeometry();
 const PZ_SEGMENTS = 64;
 const pzPos = new Float32Array(PZ_SEGMENTS * 3);
 pzGeo.setAttribute('position', new THREE.BufferAttribute(pzPos, 3));
-const pzMat = new THREE.LineBasicMaterial({ color: 0x00ff88, linewidth: 2, transparent: true, opacity: 0.7 });
+const pzMat = new THREE.LineBasicMaterial({ color: 0x00ff88, linewidth: 1, transparent: true, opacity: 1.0 });
+// Second wireframe ring slightly above for visibility
+const pzMat2 = new THREE.LineBasicMaterial({ color: 0x88ffcc, linewidth: 1, transparent: true, opacity: 0.8 });
 const pzLine = new THREE.LineLoop(pzGeo, pzMat);
 pzLine.visible = false;
 scene.add(pzLine);
@@ -224,18 +226,40 @@ function updateSurface(data) {
   if (traj && traj.length > 1) {
     const n = Math.min(traj.length, MAX_TRAJ);
     const tPos = trajGeo.attributes.position.array;
+    // TRAJ_OFFSET: place trajectory 3 units above surface
+    const TRAJ_OFFSET = 3;
     for (let i = 0; i < n; i++) {
-      tPos[i*3]   = traj[i][0];
-      tPos[i*3+1] = traj[i][2]; // z
-      tPos[i*3+2] = traj[i][1]; // y
+      const tx = traj[i][0] + (ox||0);
+      const ty = traj[i][1] + (oy||0);
+      const tz = traj[i][2]; // head value
+      // Same z-transform as surface: zBot + (h - zBot) * zExag
+      const surfY = zBot + (tz - zBot) * zExag;
+      tPos[i*3]   = tx;
+      tPos[i*3+1] = surfY + TRAJ_OFFSET;
+      tPos[i*3+2] = ty;
     }
+    // Vertex colors: dim start → bright tip
+    const tCol = trajGeo.attributes.color.array;
+    for (let i = 0; i < n; i++) {
+      const t2 = n > 1 ? i / (n - 1) : 1;
+      tCol[i*3]   = 0.3 + 0.7 * t2;  // R
+      tCol[i*3+1] = 0.1 + 0.2 * t2;  // G
+      tCol[i*3+2] = 0.8 + 0.2 * t2;  // B
+    }
+    trajGeo.attributes.color.needsUpdate = true;
     trajGeo.setDrawRange(0, n);
     trajGeo.attributes.position.needsUpdate = true;
     trajLine.visible = true;
     // Add particle sphere at trajectory tip
     if (tipSphere) {
       const lastPt = traj[traj.length - 1];
-      if (lastPt) tipSphere.position.set(lastPt[0]+(ox||0), lastPt[2]||lastPt[1], lastPt[1]+(oy||0));
+      if (lastPt) {
+        const ltx = lastPt[0] + (ox||0);
+        const lty = lastPt[1] + (oy||0);
+        const ltz = lastPt[2];
+        const lSurfY = zBot + (ltz - zBot) * zExag;
+        tipSphere.position.set(ltx, lSurfY + TRAJ_OFFSET, lty);
+      }
       tipSphere.visible = true;
     }
   } else {
@@ -269,7 +293,7 @@ function updateSurface(data) {
       for (let i = 0; i < PZ_SEGMENTS; i++) {
         const a = (i / PZ_SEGMENTS) * Math.PI * 2;
         pzPos[i*3] = pz.cx + Math.cos(a) * pz.r;
-        pzPos[i*3+1] = zTop + 1;
+        pzPos[i*3+1] = zBot + (headMax - zBot) * zExag + 2;
         pzPos[i*3+2] = pz.cy + Math.sin(a) * pz.r;
       }
       pzGeo.attributes.position.needsUpdate = true;
@@ -281,10 +305,10 @@ function updateSurface(data) {
         const ci = (i % 4) * 16; // use first 4 of 64 slots, repeat for line loop
       }
       // Simpler: just use first 4 points
-      pzPos[0]=pz.x0; pzPos[1]=zTop+1; pzPos[2]=pz.y0;
-      pzPos[3]=pz.x1; pzPos[4]=zTop+1; pzPos[5]=pz.y0;
-      pzPos[6]=pz.x1; pzPos[7]=zTop+1; pzPos[8]=pz.y1;
-      pzPos[9]=pz.x0; pzPos[10]=zTop+1; pzPos[11]=pz.y1;
+      pzPos[0]=pz.x0; pzPos[1]=(zBot + (headMax - zBot) * zExag + 2); pzPos[2]=pz.y0;
+      pzPos[3]=pz.x1; pzPos[4]=(zBot + (headMax - zBot) * zExag + 2); pzPos[5]=pz.y0;
+      pzPos[6]=pz.x1; pzPos[7]=(zBot + (headMax - zBot) * zExag + 2); pzPos[8]=pz.y1;
+      pzPos[9]=pz.x0; pzPos[10]=(zBot + (headMax - zBot) * zExag + 2); pzPos[11]=pz.y1;
       pzGeo.setDrawRange(0, 4);
       pzGeo.attributes.position.needsUpdate = true;
       pzLine.visible = true;
