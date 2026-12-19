@@ -399,9 +399,9 @@ class DirectSolverMixin:
         self.particleCoords = [px_new, py_new, self.particleZ]
 
         # Update trajectories
-        self.trajectories['x'].append(np.array([px_new]))
-        self.trajectories['y'].append(np.array([py_new]))
-        self.trajectories['z'].append(np.array([self.particleZ]))
+        self.trajectories['x'].append(np.array([px, px_new]))
+        self.trajectories['y'].append(np.array([py, py_new]))
+        self.trajectories['z'].append(np.array([self.particleZ, self.particleZ]))
 
         # Set outputs expected by the rest of the code
         self.heads = h_3d

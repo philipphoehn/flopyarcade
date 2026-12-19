@@ -424,9 +424,9 @@ class NumbaSolverMixin:
         self.particleY = py_new
         self.particleCoords = [px_new, py_new, self.particleZ]
 
-        self.trajectories['x'].append(np.array([px_new]))
-        self.trajectories['y'].append(np.array([py_new]))
-        self.trajectories['z'].append(np.array([self.particleZ]))
+        self.trajectories['x'].append(np.array([px, px_new]))
+        self.trajectories['y'].append(np.array([py, py_new]))
+        self.trajectories['z'].append(np.array([self.particleZ, self.particleZ]))
 
         self.heads = h_3d
         self.times = [1.0]
