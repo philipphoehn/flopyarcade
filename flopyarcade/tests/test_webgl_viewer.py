@@ -118,7 +118,7 @@ class TestViewerData:
     def test_frame_data_keys(self, viewer):
         data = viewer._make_frame_data()
         expected = {'nrow', 'ncol', 'extentX', 'extentY', 'zTop', 'zBot',
-                    'zScale', 'heads', 'headMin', 'headMax', 'trajectory',
+                    'zExaggeration', 'heads', 'headMin', 'headMax', 'trajectory',
                     'wells', 'step', 'totalSteps'}
         assert expected.issubset(data.keys())
 
