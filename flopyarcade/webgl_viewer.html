@@ -170,12 +170,13 @@ function buildLegendGradient(cm) {
 }
 
 function updateSurface(data) {
-  const { nrow, ncol, extentX, extentY, zTop, zBot, zExaggeration, heads, headMin, headMax } = data;
+  const { nrow, ncol, extentX, extentY, zTop, zBot, zExaggeration, heads, headMin, headMax, minX, minY } = data;
   ensureSurface(nrow, ncol);
 
   const zExag = zExaggeration || 1.0;
   const hRange = Math.max(headMax - headMin, 1e-6);
   const dx = extentX / ncol, dy = extentY / nrow;
+  const ox = minX || 0, oy = minY || 0;  // D11: grid origin offsets
   const posAttr = surfaceGeo.attributes.position;
   const colAttr = surfaceGeo.attributes.color;
 
@@ -184,10 +185,15 @@ function updateSurface(data) {
     for (let j = 0; j < ncol; j++) {
       const idx = i * ncol + j;
       const h = heads[i][j];
+      // P3: skip masked cells (null/NaN → push below surface)
+      if (h === null || h === undefined || isNaN(h)) {
+        posAttr.setXYZ(idx, j * dx + ox, zBot - 100, (nrow - 1 - i) * dy + oy);
+        colAttr.setXYZ(idx, 0, 0, 0);
+        continue;
+      }
       const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
       const ci = Math.min(Math.floor(t * (cm.length - 1)), cm.length - 1);
-      // D8: use zExaggeration as a real vertical scale factor
-      posAttr.setXYZ(idx, j * dx, zBot + (h - zBot) * zExag, (nrow - 1 - i) * dy);
+      posAttr.setXYZ(idx, j * dx + ox, zBot + (h - zBot) * zExag, (nrow - 1 - i) * dy + oy);
       colAttr.setXYZ(idx, cm[ci][0], cm[ci][1], cm[ci][2]);
     }
   }
@@ -221,9 +227,10 @@ function updateSurface(data) {
       const m = wellMeshes[i];
       m.visible = true;
       m.position.set(w.x, 30, w.y);
-      const isPump = w.q > 0;
-      m.material.color.setHex(isPump ? 0x00ffcc : 0xff4444);
-      m.material.emissive.setHex(isPump ? 0x00ffcc : 0xff4444);
+      // P2: Match 2D render convention (Q>0=blue/injection, Q<0=red/pumping, Q=0=gray)
+      const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
+      m.material.color.setHex(wColor);
+      m.material.emissive.setHex(wColor);
     } else {
       wellMeshes[i].visible = false;
     }
