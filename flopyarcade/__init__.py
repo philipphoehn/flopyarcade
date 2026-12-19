@@ -69,4 +69,11 @@ try:
 except ImportError:
     DirectSolverMixin = None
 
-__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin']
+
+# Surrogate boost (optional)
+try:
+    from .surrogate_boost import SurrogateBoost
+except ImportError:
+    SurrogateBoost = None
+
+__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin', 'SurrogateBoost']
