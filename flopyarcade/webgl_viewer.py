@@ -189,20 +189,39 @@ class WebGLViewer:
             "headMax": hmax,
             "trajectory": self._current_trajectory(),
             "wells": self._current_wells(),
+            "reward": self._state.get("reward", 0.0),
+            "cumReward": self._state.get("cumReward", 0.0),
+            "protectionZone": self._protection_zone(),
             "step": self._state["step"],
             "totalSteps": self.nsteps,
         }
         return data
 
+    def _protection_zone(self) -> dict:
+        """Get protection zone boundary from env attributes."""
+        for attr in ('protection_zone', 'capture_zone', 'target_zone', 'zone'):
+            z = getattr(self.env, attr, None)
+            if z is not None:
+                if isinstance(z, dict):
+                    return z
+                if hasattr(z, 'to_dict'):
+                    return z.to_dict()
+        # Fallback: circular zone at domain center
+        ex, ey = self._extent()
+        return {'type': 'circle', 'cx': ex * 0.5, 'cy': ey * 0.5, 'r': min(ex, ey) * 0.25}
+
     # ── Environment stepping ──
 
     def step_env(self):
-        """Advance the environment by one step."""
+        """Advance the environment by one step (manual or auto)."""
         with self._lock:
             try:
                 obs, reward, done, _, info = self.env.step(self.env.action_space.sample())
+                self._state["reward"] = float(reward) if reward is not None else 0.0
+                self._state["cumReward"] = self._state.get("cumReward", 0.0) + self._state["reward"]
                 if done:
                     self.env.reset()
+                    self._state["cumReward"] = 0.0
                 self._state["step"] = (self._state["step"] + 1) % self.nsteps
             except Exception as e:
                 self._state["error"] = str(e)
