@@ -98,6 +98,7 @@ class TestStepRunSurrogate:
         env.particleCoords = [5.0, 5.0, 0.0]
         env.trajectories = {'x': [], 'y': [], 'z': []}
         env.mf = None
+        env.nHelperWells = 1  # Route to Green's table path (not direct solver)
 
         mock_surr = MagicMock()
         mock_surr.predict_from_env.return_value = np.ones((10, 10))

@@ -204,14 +204,35 @@ class DirectSolverMixin:
 
         self._direct_built = True
 
-    def _direct_solve_step(self, h_old_flat, well_flat, well_q, 
+    def _collect_wells(self):
+        """Collect all wells (main + helper) as list of (flat_idx, q) pairs."""
+        wells = []
+        # Main well
+        wr = self.wellCellRow
+        wc = self.wellCellColumn
+        well_flat = wr * self.nCol + wc
+        if 0 <= well_flat < self.nRow * self.nCol:
+            wells.append((well_flat, self.wellQ))
+        # Helper wells
+        if hasattr(self, 'helperWells') and self.helperWells:
+            n_hw = getattr(self, 'nHelperWells', 0)
+            for i in range(1, n_hw + 1):
+                hr = self.helperWells.get(f'r{i}')
+                hc = self.helperWells.get(f'c{i}')
+                hq = self.helperWells.get(f'wellQ{i}')
+                if hr is not None and hc is not None and hq is not None:
+                    hflat = hr * self.nCol + hc
+                    if 0 <= hflat < self.nRow * self.nCol:
+                        wells.append((hflat, hq))
+        return wells
+
+    def _direct_solve_step(self, h_old_flat, wells,
                            chd_west, chd_east, chd_north, chd_south):
-        """Solve one timestep: A @ h_new = Sy/dt * h_old + b_chd + b_well.
+        """Solve one timestep: A @ h_new = Sy/dt * h_old + b_chd + b_wells.
 
         Args:
             h_old_flat: (Nint,) previous heads (interior cells only)
-            well_flat: flat index of well cell (full grid), or -1 if none
-            well_q: well flow rate (negative = pumping)
+            wells: list of (flat_idx, q) pairs for all wells
             chd_west, chd_east, chd_north, chd_south: boundary head values
 
         Returns:
@@ -231,11 +252,12 @@ class DirectSolverMixin:
         b[self._chd_north_cells] += self._direct_beta_y * chd_north
         b[self._chd_south_cells] += self._direct_beta_y * chd_south
 
-        # Add well source (if well is interior)
-        if well_flat >= 0 and well_flat < len(self._direct_flat_to_int):
-            wi = self._direct_flat_to_int[well_flat]
-            if wi >= 0:
-                b[wi] += well_q  # Q is already in the right units (L^3/T)
+        # Add well sources (main + helpers)
+        for wflat, wq in wells:
+            if wflat < len(self._direct_flat_to_int):
+                wi = self._direct_flat_to_int[wflat]
+                if wi >= 0:
+                    b[wi] += wq
 
         # Solve
         h_new = self._direct_lu.solve(b)
@@ -263,13 +285,13 @@ class DirectSolverMixin:
         dCol = self.dCol  # delc (col size in x-direction)
 
         # Convert particle position to cell indices
-        # Model coords: x in [0, extentX), y in [0, extentY)
-        # Grid: col = x/dCol, row = y/dRow (0-based)
+        # Display coords: x in [0, extentX), y in [0, extentY) (y=0 is south)
+        # Grid: col = x/dCol, row = nrow-1-y/dRow (row 0 = north = y=extentY)
         col_f = particle_x / dCol
-        row_f = particle_y / dRow
+        row_f = nrow - 1 - int(particle_y / dRow)
 
         col = int(col_f)
-        row = int(row_f)
+        row = row_f
 
         # Clamp to interior
         col = max(1, min(col, ncol - 2))
@@ -325,14 +347,8 @@ class DirectSolverMixin:
         chd_north = getattr(self, 'actionValueNorth', getattr(self, 'headSpecNorth', self.headSpecWest))
         chd_south = getattr(self, 'actionValueSouth', getattr(self, 'headSpecSouth', self.headSpecEast))
 
-        # Get well position (flat index)
-        wl = self.wellCellLayer
-        wr = self.wellCellRow
-        wc = self.wellCellColumn
-        well_flat = wr * self.nCol + wc  # single-layer: ignore layer index
-        if well_flat >= self.nRow * self.nCol:
-            well_flat = -1  # out of bounds, treat as no well
-        well_q = self.wellQ
+        # Collect all wells (main + helpers)
+        wells = self._collect_wells()
 
         # Get previous heads (interior)
         if not hasattr(self, '_direct_h_prev') or self._direct_h_prev is None:
@@ -345,7 +361,7 @@ class DirectSolverMixin:
 
         # Solve
         h_new_int = self._direct_solve_step(
-            h_prev_int, well_flat, well_q,
+            h_prev_int, wells,
             chd_west, chd_east, chd_north, chd_south
         )
 
@@ -367,8 +383,8 @@ class DirectSolverMixin:
 
         h_3d = h_full.reshape(1, self.nRow, self.nCol)
 
-        # Advect particle
-        px, py = self.particleX, self.particleY
+        # Advect particle (use particleCoords which are in display/standard space)
+        px, py = self.particleCoords[0], self.particleCoords[1]
         dt = self._direct_dt
         px_new, py_new = self._direct_advect_particle(h_new_int, px, py, dt)
 

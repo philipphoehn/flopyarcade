@@ -27,11 +27,15 @@ from time import time
 def _pcg_matvec(x, nrow, ncol, beta_x, beta_y, alpha, chd_w, chd_e, chd_n, chd_s):
     """Compute A @ x for interior cells using inline 5-point stencil.
 
+    LINEAR operator: CHD boundary effects are NOT included here.
+    They are added to the RHS in _pcg_solve instead.
+    This keeps the matvec a proper linear map (required for PCG).
+
     x: (nrow-2, ncol-2) interior heads
     Returns: (nrow-2, ncol-2) result
     """
-    nr = nrow - 2  # interior rows
-    nc = ncol - 2  # interior cols
+    nr = nrow - 2
+    nc = ncol - 2
     res = np.empty((nr, nc), dtype=np.float64)
     diag = 2.0 * beta_x + 2.0 * beta_y + alpha
 
@@ -39,29 +43,15 @@ def _pcg_matvec(x, nrow, ncol, beta_x, beta_y, alpha, chd_w, chd_e, chd_n, chd_s
         for j in range(nc):
             val = diag * x[i, j]
 
-            # West
+            # Interior neighbors only (CHD handled in RHS)
             if j > 0:
                 val -= beta_x * x[i, j - 1]
-            else:
-                val -= beta_x * chd_w
-
-            # East
             if j < nc - 1:
                 val -= beta_x * x[i, j + 1]
-            else:
-                val -= beta_x * chd_e
-
-            # North
             if i > 0:
                 val -= beta_y * x[i - 1, j]
-            else:
-                val -= beta_y * chd_n
-
-            # South
             if i < nr - 1:
                 val -= beta_y * x[i + 1, j]
-            else:
-                val -= beta_y * chd_s
 
             res[i, j] = val
 
@@ -71,7 +61,7 @@ def _pcg_matvec(x, nrow, ncol, beta_x, beta_y, alpha, chd_w, chd_e, chd_n, chd_s
 @njit(cache=True)
 def _pcg_solve(h_old_int, nrow, ncol, beta_x, beta_y, alpha,
                chd_w, chd_e, chd_n, chd_s,
-               well_i, well_j, well_q, tol, maxiter):
+               well_i_arr, well_j_arr, well_q_arr, n_wells, tol, maxiter):
     """Solve A @ h_new = b using PCG with Jacobi preconditioner.
 
     Args:
@@ -81,8 +71,10 @@ def _pcg_solve(h_old_int, nrow, ncol, beta_x, beta_y, alpha,
         beta_y: K / dRow^2
         alpha: Sy / dt
         chd_w, chd_e, chd_n, chd_s: boundary head values
-        well_i, well_j: interior indices of well (-1 if none)
-        well_q: well flow rate
+        well_i_arr: (n_wells,) interior row indices of wells (-1 if on boundary)
+        well_j_arr: (n_wells,) interior col indices of wells (-1 if on boundary)
+        well_q_arr: (n_wells,) well flow rates
+        n_wells: number of wells
         tol: relative tolerance
         maxiter: max PCG iterations
 
@@ -99,15 +91,22 @@ def _pcg_solve(h_old_int, nrow, ncol, beta_x, beta_y, alpha,
         for j in range(nc):
             b[i, j] = alpha * h_old_int[i, j]
 
-    # NOTE: CHD contributions are already handled in _pcg_matvec
-    # (boundary-adjacent cells subtract beta*chd as part of A@x),
-    # so they must NOT also appear in the RHS. The equation is:
-    #   diag*h - beta*chd - beta*neigh = alpha*h_old
-    #   => diag*h - beta*neigh = alpha*h_old + beta*chd  (CHD on RHS only once)
+    # CHD boundary contributions (added to RHS to keep matvec linear)
+    for i in range(nr):
+        b[i, 0] += beta_x * chd_w       # west boundary
+        b[i, nc - 1] += beta_x * chd_e  # east boundary
+    for j in range(nc):
+        b[0, j] += beta_y * chd_n       # north boundary
+        b[nr - 1, j] += beta_y * chd_s  # south boundary
 
-    # Well source
-    if well_i >= 0 and well_j >= 0:
-        b[well_i, well_j] += well_q
+    # Well sources (loop over all wells)
+    # well_i_arr/well_j_arr are full-grid coords; convert to interior (subtract 1)
+    for w in range(n_wells):
+        wi = well_i_arr[w]
+        wj = well_j_arr[w]
+        wq = well_q_arr[w]
+        if 0 <= wi < nr and 0 <= wj < nc:  # interior coords (caller already converted)
+            b[wi, wj] += wq
 
     # Initial guess: h_old (good for similar RHS)
     x = h_old_int.copy()
@@ -305,13 +304,14 @@ class NumbaSolverMixin:
         dRow = self.dRow
         dCol = self.dCol
 
+        self._nb_M = M
         self._nb_K = K
         self._nb_Sy = Sy
         self._nb_dt = dt
         self._nb_dRow = dRow
         self._nb_dCol = dCol
-        self._nb_beta_x = K / (dCol * dCol)  # x-direction (col)
-        self._nb_beta_y = K / (dRow * dRow)  # y-direction (row)
+        self._nb_beta_x = (K * M) / (dCol * dCol)  # x-direction (col), T/dx^2
+        self._nb_beta_y = (K * M) / (dRow * dRow)  # y-direction (row), T/dy^2
         self._nb_alpha = Sy / dt
         self._nb_nrow = nrow
         self._nb_ncol = ncol
@@ -347,14 +347,38 @@ class NumbaSolverMixin:
         chd_n = self.actionValueNorth
         chd_s = self.actionValueSouth
 
-        # Well position (full grid 0-based)
-        wl = self.wellCellLayer
-        wr = self.wellCellRow  # 0-based row
-        wc = self.wellCellColumn  # 0-based col
-        # Interior indices
-        well_i = wr - 1 if (wr >= 1 and wr <= self.nRow - 2) else -1
-        well_j = wc - 1 if (wc >= 1 and wc <= self.nCol - 2) else -1
-        well_q = self.wellQ
+        # Collect all wells (main + helpers) as numpy arrays for Numba
+        well_rows = []
+        well_cols = []
+        well_rates = []
+        # Main well
+        wr = self.wellCellRow
+        wc = self.wellCellColumn
+        if wr >= 1 and wr <= self.nRow - 2 and wc >= 1 and wc <= self.nCol - 2:
+            well_rows.append(wr - 1)
+            well_cols.append(wc - 1)
+            well_rates.append(self.wellQ)
+        # Helper wells
+        if hasattr(self, 'helperWells') and self.helperWells:
+            n_hw = getattr(self, 'nHelperWells', 0)
+            for i in range(1, n_hw + 1):
+                hr = self.helperWells.get(f'r{i}')
+                hc = self.helperWells.get(f'c{i}')
+                hq = self.helperWells.get(f'wellQ{i}')
+                if hr is not None and hc is not None and hq is not None:
+                    if 1 <= hr <= self.nRow - 2 and 1 <= hc <= self.nCol - 2:
+                        well_rows.append(hr - 1)
+                        well_cols.append(hc - 1)
+                        well_rates.append(hq)
+        n_wells = len(well_rows)
+        if n_wells > 0:
+            well_i_arr = np.array(well_rows, dtype=np.int64)
+            well_j_arr = np.array(well_cols, dtype=np.int64)
+            well_q_arr = np.array(well_rates, dtype=np.float64)
+        else:
+            well_i_arr = np.array([], dtype=np.int64)
+            well_j_arr = np.array([], dtype=np.int64)
+            well_q_arr = np.array([], dtype=np.float64)
 
         # Previous heads (interior)
         if self._nb_h_prev is None:
@@ -371,7 +395,7 @@ class NumbaSolverMixin:
         h_new_int = _pcg_solve(
             h_prev_int, self.nRow, self.nCol, beta_x, beta_y, alpha,
             chd_w, chd_e, chd_n, chd_s,
-            well_i, well_j, well_q,
+            well_i_arr, well_j_arr, well_q_arr, n_wells,
             1e-8, 200
         )
 
