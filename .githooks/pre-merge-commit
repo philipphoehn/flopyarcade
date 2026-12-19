@@ -1,0 +1,11 @@
+#!/bin/sh
+# Failsafe: reject merge commits that would introduce .a0proj/ or .agent_state/
+forbidden="^\.a0proj/|^\.agent_state/"
+matches=$(git diff --cached --name-only HEAD 2>/dev/null | grep -E "$forbidden")
+if [ -n "$matches" ]; then
+  echo "BLOCKED: merge rejected — forbidden paths detected (privacy):" >&2
+  echo "$matches" | sed 's/^/  /' >&2
+  echo "Aborting merge: git merge --abort" >&2
+  exit 1
+fi
+exit 0
