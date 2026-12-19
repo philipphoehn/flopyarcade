@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FloPyArcade 3D WebGL Viewer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; }
+  #canvas { width: 100vw; height: 100vh; display: block; }
+  #hud {
+    position: fixed; top: 14px; left: 14px; color: #00ffcc;
+    font-size: 13px; pointer-events: none; z-index: 10;
+    text-shadow: 0 0 8px #00ffcc44;
+  }
+  #hud h1 { font-size: 17px; margin-bottom: 4px; letter-spacing: 1px; }
+  #hud .info { opacity: 0.7; font-size: 12px; line-height: 1.5; }
+  #controls {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; z-index: 10;
+    background: #111122cc; padding: 8px 16px; border-radius: 12px;
+    border: 1px solid #00ffcc22;
+  }
+  #controls button {
+    background: #00ffcc11; color: #00ffcc; border: 1px solid #00ffcc44;
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s;
+  }
+  #controls button:hover { background: #00ffcc33; }
+  #controls button.active { background: #00ffcc55; }
+  #controls label { color: #ffffffaa; font-size: 12px; }
+  #controls input[type=range] { width: 80px; accent-color: #00ffcc; }
+  #status { position: fixed; top: 14px; right: 14px; color: #ff6644; font-size: 12px; z-index: 10; }
+  #legend {
+    position: fixed; right: 14px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 200px; border-radius: 4px; z-index: 10;
+    border: 1px solid #ffffff22;
+  }
+  #legend-labels { position: fixed; right: 44px; top: 50%; transform: translateY(-50%); z-index: 10; color: #ffffff88; font-size: 11px; text-align: right; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
+  #controls-hint { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); color: #ffffff44; font-size: 11px; pointer-events: none; z-index: 10; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <h1>&#11042; FloPyArcade 3D</h1>
+  <div class="info" id="info">Connecting...</div>
+</div>
+<div id="status"></div>
+<div id="legend"></div>
+<div id="legend-labels"><span id="legend-max"></span><span id="legend-min"></span></div>
+<div id="controls">
+  <button id="btn-play">&#9654; Play</button>
+  <button id="btn-pause">&#9646;&#9646; Pause</button>
+  <button id="btn-step">&#9197; Step</button>
+  <label>Speed <input type="range" id="speed-slider" min="0.25" max="4" step="0.25" value="1"><span id="speed-val">1x</span></label>
+</div>
+<div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom</div>
+<canvas id="canvas"></canvas>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.164.1/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─── Scene setup ───
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0a0a12);
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0a12, 0.0006);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 50000);
+camera.position.set(300, 200, 300);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(0, 50, 0);
+
+// Lighting
+const ambient = new THREE.AmbientLight(0x404060, 0.8);
+scene.add(ambient);
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(200, 300, 200);
+dirLight.castShadow = true;
+scene.add(dirLight);
+const neon = new THREE.PointLight(0x00ffcc, 1.5, 800);
+neon.position.set(0, 100, 0);
+scene.add(neon);
+
+// ─── Surface mesh (updated per frame) ───
+let surfaceMesh = null;
+let trajLine = null;
+let wellGroup = new THREE.Group();
+scene.add(wellGroup);
+
+function buildSurface(data) {
+  const { nrow, ncol, extentX, extentY, zTop, zBot, zScale, heads, headMin, headMax, colormap } = data;
+  const hRange = Math.max(headMax - headMin, 1e-6);
+  const dx = extentX / ncol, dy = extentY / nrow;
+
+  // Remove old
+  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceMesh.geometry.dispose(); surfaceMesh.material.dispose(); }
+  if (trajLine) { scene.remove(trajLine); trajLine.geometry.dispose(); trajLine.material.dispose(); }
+  wellGroup.clear();
+
+  // Build geometry
+  const positions = new Float32Array(nrow * ncol * 3);
+  const colors = new Float32Array(nrow * ncol * 3);
+
+  for (let i = 0; i < nrow; i++) {
+    for (let j = 0; j < ncol; j++) {
+      const idx = i * ncol + j;
+      const h = heads[i][j];
+      const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
+      const ci = Math.min(Math.floor(t * (colormap.length - 1)), colormap.length - 1);
+      positions[idx * 3]     = j * dx;
+      positions[idx * 3 + 1] = zBot + (h - zBot) * (zScale / Math.max(zTop - zBot, 1));
+      positions[idx * 3 + 2] = (nrow - 1 - i) * dy;
+      colors[idx * 3]     = colormap[ci][0];
+      colors[idx * 3 + 1] = colormap[ci][1];
+      colors[idx * 3 + 2] = colormap[ci][2];
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  // Build index buffer
+  const indices = [];
+  for (let i = 0; i < nrow - 1; i++) {
+    for (let j = 0; j < ncol - 1; j++) {
+      const a = i * ncol + j;
+      const b = a + 1;
+      const c = a + ncol;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshPhongMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
+    transparent: true, opacity: 0.88,
+    shininess: 30, specular: new THREE.Color(0x222244)
+  });
+  surfaceMesh = new THREE.Mesh(geo, mat);
+  scene.add(surfaceMesh);
+
+  // Trajectory
+  if (data.trajectory && data.trajectory.length > 1) {
+    const tPos = new Float32Array(data.trajectory.length * 3);
+    data.trajectory.forEach((pt, i) => {
+      tPos[i * 3] = pt.x;
+      tPos[i * 3 + 1] = pt.z * (zScale / Math.max(zTop - zBot, 1)) + zBot;
+      tPos[i * 3 + 2] = pt.y;
+    });
+    const tGeo = new THREE.BufferGeometry();
+    tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
+    const tMat = new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2 });
+    trajLine = new THREE.Line(tGeo, tMat);
+    scene.add(trajLine);
+  }
+
+  // Wells
+  if (data.wells) {
+    data.wells.forEach(w => {
+      const isPump = w.q > 0;
+      const color = isPump ? 0x00ffcc : 0xff4444;
+      const geo = new THREE.CylinderGeometry(3, 3, 60, 12);
+      const mat = new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.3 });
+      const well = new THREE.Mesh(geo, mat);
+      well.position.set(w.x, 30, w.y);
+      wellGroup.add(well);
+
+      // Label sprite
+      const canvas2d = document.createElement('canvas');
+      canvas2d.width = 128; canvas2d.height = 48;
+      const ctx = canvas2d.getContext('2d');
+      ctx.font = 'bold 20px monospace';
+      ctx.fillStyle = isPump ? '#00ffcc' : '#ff4444';
+      ctx.fillText(w.name || (isPump ? 'PUMP' : 'WELL'), 10, 30);
+      const tex = new THREE.CanvasTexture(canvas2d);
+      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(spriteMat);
+      sprite.position.set(w.x, 70, w.y);
+      sprite.scale.set(40, 15, 1);
+      wellGroup.add(sprite);
+    });
+  }
+
+  // Legend
+  const legend = document.getElementById('legend');
+  legend.style.background = `linear-gradient(to top, ${colormap.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`).join(',')})`;
+  document.getElementById('legend-max').textContent = headMax.toFixed(1);
+  document.getElementById('legend-min').textContent = headMin.toFixed(1);
+
+  // Info
+  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}–${headMax.toFixed(1)} m`;
+}
+
+// ─── Data fetching ───
+async function fetchFrame() {
+  try {
+    const res = await fetch('/api/data');
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    buildSurface(data);
+    document.getElementById('status').textContent = '';
+  } catch (e) {
+    document.getElementById('status').textContent = '⚠ ' + e.message;
+  }
+}
+
+async function sendCmd(path) {
+  try { await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch(e) {}
+}
+
+// ─── Controls ───
+document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); document.getElementById('btn-play').classList.add('active'); };
+document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); document.getElementById('btn-play').classList.remove('active'); };
+document.getElementById('btn-step').onclick = () => { sendCmd('/api/step'); };
+const slider = document.getElementById('speed-slider');
+slider.oninput = () => {
+  document.getElementById('speed-val').textContent = slider.value + 'x';
+  sendCmdSpeed(parseFloat(slider.value));
+};
+async function sendCmdSpeed(s) { try { await fetch('/api/speed', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({speed:s}) }); } catch(e) {} }
+
+// ─── Animation loop ───
+let playing = false;
+let lastFetch = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  const now = performance.now();
+  if (playing && now - lastFetch > 100) {
+    lastFetch = now;
+    fetchFrame();
+  }
+  renderer.render(scene, camera);
+}
+
+// Poll for playing state
+setInterval(async () => {
+  try {
+    const res = await fetch('/api/state');
+    const st = await res.json();
+    if (st.playing !== playing) {
+      playing = st.playing;
+      if (playing) document.getElementById('btn-play').classList.add('active');
+      else document.getElementById('btn-pause').classList.add('active');
+    }
+  } catch(e) {}
+}, 500);
+
+// Initial fetch
+fetchFrame();
+animate();
+
+// Resize
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
