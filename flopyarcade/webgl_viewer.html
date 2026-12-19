@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FloPyArcade 3D WebGL Viewer</title>
+<title>FloPyArcade 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⬢</text></svg>">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; }
@@ -54,7 +55,7 @@
   <button id="btn-step">&#9197; Step</button>
   <label>Speed <input type="range" id="speed-slider" min="0.25" max="4" step="0.25" value="1"><span id="speed-val">1x</span></label>
 </div>
-<div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom</div>
+<div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom &middot; Space: play/pause &middot; . : step</div>
 <canvas id="canvas"></canvas>
 
 <script type="importmap">
@@ -94,170 +95,186 @@ const neon = new THREE.PointLight(0x00ffcc, 1.5, 800);
 neon.position.set(0, 100, 0);
 scene.add(neon);
 
-// ─── Surface mesh (updated per frame) ───
+// ─── Surface mesh (pre-allocated, updated in-place) ───
 let surfaceMesh = null;
+let surfaceGeo = null;
 let trajLine = null;
 let wellGroup = new THREE.Group();
 scene.add(wellGroup);
+let cachedColormap = null;
 
-function buildSurface(data) {
-  const { nrow, ncol, extentX, extentY, zTop, zBot, zScale, heads, headMin, headMax, colormap } = data;
-  const hRange = Math.max(headMax - headMin, 1e-6);
-  const dx = extentX / ncol, dy = extentY / nrow;
-
-  // Remove old
-  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceMesh.geometry.dispose(); surfaceMesh.material.dispose(); }
+function ensureSurface(nrow, ncol) {
+  if (surfaceMesh && surfaceGeo.parameters.nrow === nrow && surfaceGeo.parameters.ncol === ncol) return;
+  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceGeo.dispose(); surfaceMesh.material.dispose(); }
   if (trajLine) { scene.remove(trajLine); trajLine.geometry.dispose(); trajLine.material.dispose(); }
   wellGroup.clear();
 
-  // Build geometry
-  const positions = new Float32Array(nrow * ncol * 3);
-  const colors = new Float32Array(nrow * ncol * 3);
+  surfaceGeo = new THREE.BufferGeometry();
+  surfaceGeo.parameters = { nrow, ncol };
+  const n = nrow * ncol;
+  surfaceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  surfaceGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
 
-  for (let i = 0; i < nrow; i++) {
-    for (let j = 0; j < ncol; j++) {
-      const idx = i * ncol + j;
-      const h = heads[i][j];
-      const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
-      const ci = Math.min(Math.floor(t * (colormap.length - 1)), colormap.length - 1);
-      positions[idx * 3]     = j * dx;
-      positions[idx * 3 + 1] = zBot + (h - zBot) * (zScale / Math.max(zTop - zBot, 1));
-      positions[idx * 3 + 2] = (nrow - 1 - i) * dy;
-      colors[idx * 3]     = colormap[ci][0];
-      colors[idx * 3 + 1] = colormap[ci][1];
-      colors[idx * 3 + 2] = colormap[ci][2];
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-  // Build index buffer
+  // Build index once
   const indices = [];
   for (let i = 0; i < nrow - 1; i++) {
     for (let j = 0; j < ncol - 1; j++) {
       const a = i * ncol + j;
-      const b = a + 1;
-      const c = a + ncol;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, a + ncol, a + 1, a + 1, a + ncol, a + ncol + 1);
     }
   }
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
+  surfaceGeo.setIndex(indices);
 
   const mat = new THREE.MeshPhongMaterial({
     vertexColors: true, side: THREE.DoubleSide,
     transparent: true, opacity: 0.88,
     shininess: 30, specular: new THREE.Color(0x222244)
   });
-  surfaceMesh = new THREE.Mesh(geo, mat);
+  surfaceMesh = new THREE.Mesh(surfaceGeo, mat);
   scene.add(surfaceMesh);
+}
+
+function updateSurface(data) {
+  const { nrow, ncol, extentX, extentY, zTop, zBot, zScale, heads, headMin, headMax } = data;
+  if (!cachedColormap) cachedColormap = data.colormap || null;
+  ensureSurface(nrow, ncol);
+
+  const hRange = Math.max(headMax - headMin, 1e-6);
+  const dx = extentX / ncol, dy = extentY / nrow;
+  const posAttr = surfaceGeo.attributes.position;
+  const colAttr = surfaceGeo.attributes.color;
+
+  const cm = cachedColormap || [[0,0,0],[1,1,1]];
+  for (let i = 0; i < nrow; i++) {
+    for (let j = 0; j < ncol; j++) {
+      const idx = i * ncol + j;
+      const h = heads[i][j];
+      const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
+      const ci = Math.min(Math.floor(t * (cm.length - 1)), cm.length - 1);
+      posAttr.setXYZ(idx, j * dx, zBot + (h - zBot) * (zScale / Math.max(zTop - zBot, 1)), (nrow - 1 - i) * dy);
+      colAttr.setXYZ(idx, cm[ci][0], cm[ci][1], cm[ci][2]);
+    }
+  }
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  surfaceGeo.computeVertexNormals();
 
   // Trajectory
   if (data.trajectory && data.trajectory.length > 1) {
+    if (trajLine) { scene.remove(trajLine); trajLine.geometry.dispose(); trajLine.material.dispose(); }
     const tPos = new Float32Array(data.trajectory.length * 3);
     data.trajectory.forEach((pt, i) => {
-      tPos[i * 3] = pt.x;
-      tPos[i * 3 + 1] = pt.z * (zScale / Math.max(zTop - zBot, 1)) + zBot;
-      tPos[i * 3 + 2] = pt.y;
+      tPos[i*3] = pt.x; tPos[i*3+1] = pt.z; tPos[i*3+2] = pt.y;
     });
     const tGeo = new THREE.BufferGeometry();
     tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
-    const tMat = new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2 });
-    trajLine = new THREE.Line(tGeo, tMat);
+    trajLine = new THREE.Line(tGeo, new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2 }));
     scene.add(trajLine);
-  }
+  } else if (trajLine) { scene.remove(trajLine); trajLine = null; }
 
   // Wells
+  wellGroup.clear();
   if (data.wells) {
     data.wells.forEach(w => {
       const isPump = w.q > 0;
       const color = isPump ? 0x00ffcc : 0xff4444;
-      const geo = new THREE.CylinderGeometry(3, 3, 60, 12);
-      const mat = new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.3 });
-      const well = new THREE.Mesh(geo, mat);
+      const well = new THREE.Mesh(
+        new THREE.CylinderGeometry(3, 3, 60, 12),
+        new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.3 })
+      );
       well.position.set(w.x, 30, w.y);
       wellGroup.add(well);
-
-      // Label sprite
-      const canvas2d = document.createElement('canvas');
-      canvas2d.width = 128; canvas2d.height = 48;
-      const ctx = canvas2d.getContext('2d');
-      ctx.font = 'bold 20px monospace';
-      ctx.fillStyle = isPump ? '#00ffcc' : '#ff4444';
-      ctx.fillText(w.name || (isPump ? 'PUMP' : 'WELL'), 10, 30);
-      const tex = new THREE.CanvasTexture(canvas2d);
-      const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      const sprite = new THREE.Sprite(spriteMat);
-      sprite.position.set(w.x, 70, w.y);
-      sprite.scale.set(40, 15, 1);
-      wellGroup.add(sprite);
     });
   }
 
   // Legend
-  const legend = document.getElementById('legend');
-  legend.style.background = `linear-gradient(to top, ${colormap.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`).join(',')})`;
+  if (cachedColormap) {
+    const legend = document.getElementById('legend');
+    legend.style.background = `linear-gradient(to top, ${cachedColormap.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`).join(',')})`;
+  }
   document.getElementById('legend-max').textContent = headMax.toFixed(1);
   document.getElementById('legend-min').textContent = headMin.toFixed(1);
-
-  // Info
-  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}–${headMax.toFixed(1)} m`;
+  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m`;
 }
 
 // ─── Data fetching ───
+let playing = false;
+let pollInterval = 100;
+
 async function fetchFrame() {
   try {
     const res = await fetch('/api/data');
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    buildSurface(data);
+    // Fetch colormap once if not cached
+    if (!cachedColormap) {
+      try {
+        const cmRes = await fetch('/api/colormap');
+        if (cmRes.ok) { const cmData = await cmRes.json(); cachedColormap = cmData.colormap; }
+      } catch(e) {}
+    }
+    if (!cachedColormap && data.colormap) cachedColormap = data.colormap;
+    updateSurface(data);
     document.getElementById('status').textContent = '';
   } catch (e) {
-    document.getElementById('status').textContent = '⚠ ' + e.message;
+    document.getElementById('status').textContent = '\u26A0 ' + e.message;
   }
 }
 
-async function sendCmd(path) {
-  try { await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }); } catch(e) {}
+async function sendCmd(path, body) {
+  try { await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : '{}' }); } catch(e) {}
+}
+
+function setPlaying(v) {
+  playing = v;
+  document.getElementById('btn-play').classList.toggle('active', v);
+  document.getElementById('btn-pause').classList.toggle('active', !v);
 }
 
 // ─── Controls ───
-document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); document.getElementById('btn-play').classList.add('active'); };
-document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); document.getElementById('btn-play').classList.remove('active'); };
-document.getElementById('btn-step').onclick = () => { sendCmd('/api/step'); };
+document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); };
+document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); };
+document.getElementById('btn-step').onclick = () => { sendCmd('/api/step'); fetchFrame(); };
 const slider = document.getElementById('speed-slider');
 slider.oninput = () => {
-  document.getElementById('speed-val').textContent = slider.value + 'x';
-  sendCmdSpeed(parseFloat(slider.value));
+  const s = parseFloat(slider.value);
+  document.getElementById('speed-val').textContent = s + 'x';
+  sendCmd('/api/speed', { speed: s });
+  pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
 };
-async function sendCmdSpeed(s) { try { await fetch('/api/speed', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({speed:s}) }); } catch(e) {} }
+
+// M2: Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); playing ? (sendCmd('/api/pause'), setPlaying(false)) : (sendCmd('/api/play'), setPlaying(true)); }
+  else if (e.key === '.') { sendCmd('/api/step'); fetchFrame(); }
+});
 
 // ─── Animation loop ───
-let playing = false;
 let lastFetch = 0;
 function animate() {
   requestAnimationFrame(animate);
   controls.update();
   const now = performance.now();
-  if (playing && now - lastFetch > 100) {
+  if (playing && now - lastFetch > pollInterval) {
     lastFetch = now;
     fetchFrame();
   }
   renderer.render(scene, camera);
 }
 
-// Poll for playing state
+// Poll for playing state from server
 setInterval(async () => {
   try {
     const res = await fetch('/api/state');
     const st = await res.json();
-    if (st.playing !== playing) {
-      playing = st.playing;
-      if (playing) document.getElementById('btn-play').classList.add('active');
-      else document.getElementById('btn-pause').classList.add('active');
+    if (st.playing !== playing) setPlaying(st.playing);
+    if (st.speed) {
+      const s = parseFloat(st.speed);
+      if (s > 0 && s <= 4) {
+        slider.value = s;
+        document.getElementById('speed-val').textContent = s + 'x';
+        pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
+      }
     }
   } catch(e) {}
 }, 500);

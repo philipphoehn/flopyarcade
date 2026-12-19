@@ -24,7 +24,7 @@ import os
 import sys
 import threading
 import time
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Optional
 
 import numpy as np
@@ -70,6 +70,7 @@ class WebGLViewer:
         self._stop_event = threading.Event()
         self._state = {"step": 0, "playing": False, "speed": 1.0}
         self._lock = threading.Lock()
+        self._server = None
 
     # ── Data serialization ──
 
@@ -147,7 +148,6 @@ class WebGLViewer:
             "headMax": hmax,
             "trajectory": self._current_trajectory(),
             "wells": self._current_wells(),
-            "colormap": self.colormap,
             "step": self._state["step"],
             "totalSteps": self.nsteps,
         }
@@ -157,13 +157,14 @@ class WebGLViewer:
 
     def step_env(self):
         """Advance the environment by one step."""
-        try:
-            obs, reward, done, _, info = self.env.step(self.env.action_space.sample())
-            if done:
-                self.env.reset()
-            self._state["step"] = (self._state["step"] + 1) % self.nsteps
-        except Exception as e:
-            self._state["error"] = str(e)
+        with self._lock:
+            try:
+                obs, reward, done, _, info = self.env.step(self.env.action_space.sample())
+                if done:
+                    self.env.reset()
+                self._state["step"] = (self._state["step"] + 1) % self.nsteps
+            except Exception as e:
+                self._state["error"] = str(e)
 
     # ── HTTP handler ──
 
@@ -205,7 +206,7 @@ class WebGLViewer:
 
             def do_GET(self):
                 if self.path == "/" or self.path == "/index.html":
-                    html_path = os.path.join(os.path.dirname(viewer.env.__class__.__module__.replace('.', '/')) if False else os.path.dirname(os.path.abspath(__file__)), "webgl_viewer.html")
+                    html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webgl_viewer.html")
                     self._html(html_path)
                 elif self.path == "/api/data":
                     with viewer._lock:
@@ -249,7 +250,7 @@ class WebGLViewer:
     def start(self, block: bool = True):
         """Start the HTTP server. If block=True, run until interrupted."""
         handler = self._make_handler()
-        server = HTTPServer((self.host, self.port), handler)
+        self._server = ThreadingHTTPServer((self.host, self.port), handler)
         print(f"\n  ⬢ FloPyArcade 3D WebGL Viewer")
         print(f"  ─────────────────────────────────────")
         print(f"  URL:      http://{self.host}:{self.port}")
@@ -273,18 +274,16 @@ class WebGLViewer:
 
         if block:
             try:
-                server.serve_forever()
+                self._server.serve_forever()
             except KeyboardInterrupt:
                 pass
             self._stop_event.set()
-            server.shutdown()
-        # Non-blocking: caller is responsible for calling stop() or the
-        # server will shut down when the process exits. We still flag stop
-        # so the auto-step thread stops on next check.
-        self._stop_event.clear()
+            self._server.shutdown()
 
     def stop(self):
         self._stop_event.set()
+        if self._server:
+            self._server.shutdown()
 
 
 # ── CLI ──

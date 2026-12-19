@@ -119,14 +119,13 @@ class TestViewerData:
         data = viewer._make_frame_data()
         expected = {'nrow', 'ncol', 'extentX', 'extentY', 'zTop', 'zBot',
                     'zScale', 'heads', 'headMin', 'headMax', 'trajectory',
-                    'wells', 'colormap', 'step', 'totalSteps'}
+                    'wells', 'step', 'totalSteps'}
         assert expected.issubset(data.keys())
 
     def test_frame_data_types(self, viewer):
         data = viewer._make_frame_data()
         assert isinstance(data['nrow'], int)
         assert isinstance(data['heads'], list)
-        assert isinstance(data['colormap'], list)
         assert isinstance(data['headMin'], float)
         assert isinstance(data['headMax'], float)
 
@@ -136,9 +135,14 @@ class TestViewerData:
         assert abs(data['headMin'] - min(flat)) < 1e-6
         assert abs(data['headMax'] - max(flat)) < 1e-6
 
-    def test_colormap_in_frame(self, viewer):
+    def test_colormap_not_in_frame(self, viewer):
+        """Colormap is served via /api/colormap, not in per-frame data (perf)."""
         data = viewer._make_frame_data()
-        assert len(data['colormap']) == 128
+        assert 'colormap' not in data
+
+    def test_colormap_standalone(self, viewer):
+        """Colormap is accessible on the viewer object."""
+        assert len(viewer.colormap) == 128
 
 
 # ─── State & stepping ───

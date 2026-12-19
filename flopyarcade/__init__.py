@@ -76,4 +76,10 @@ try:
 except ImportError:
     SurrogateBoost = None
 
-__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin', 'SurrogateBoost']
+# 3D WebGL Viewer (optional)
+try:
+    from .webgl_viewer import WebGLViewer
+except ImportError:
+    WebGLViewer = None
+
+__all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin', 'SurrogateBoost', 'WebGLViewer']
