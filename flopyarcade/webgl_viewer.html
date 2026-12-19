@@ -32,6 +32,12 @@
   #controls label { color: #ffffffaa; font-size: 12px; }
   #controls input[type=range] { width: 80px; accent-color: #00ffcc; }
   #status { position: fixed; top: 14px; right: 14px; color: #ff6644; font-size: 12px; z-index: 10; }
+  #error-banner {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #ff4444; font-size: 18px; z-index: 20; display: none;
+    background: #111122ee; padding: 20px 40px; border-radius: 12px;
+    border: 1px solid #ff444466; text-align: center;
+  }
   #legend {
     position: fixed; right: 14px; top: 50%; transform: translateY(-50%);
     width: 24px; height: 200px; border-radius: 4px; z-index: 10;
@@ -47,6 +53,7 @@
   <div class="info" id="info">Connecting...</div>
 </div>
 <div id="status"></div>
+<div id="error-banner"><strong>⚠ No head data</strong><br><span id="error-msg"></span></div>
 <div id="legend"></div>
 <div id="legend-labels"><span id="legend-max"></span><span id="legend-min"></span></div>
 <div id="controls">
@@ -98,19 +105,40 @@ scene.add(neon);
 // ─── Surface mesh (pre-allocated, updated in-place) ───
 let surfaceMesh = null;
 let surfaceGeo = null;
-let trajLine = null;
-let wellGroup = new THREE.Group();
-scene.add(wellGroup);
+
+// Pre-allocated trajectory (max 200 points)
+const MAX_TRAJ = 200;
+const trajGeo = new THREE.BufferGeometry();
+trajGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
+trajGeo.setDrawRange(0, 0);
+trajGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
+const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2, vertexColors: false }));
+trajLine.visible = false;
+scene.add(trajLine);
+
+// Well pool (max 20 wells)
+const MAX_WELLS = 20;
+const wellMeshes = [];
+for (let i = 0; i < MAX_WELLS; i++) {
+  const well = new THREE.Mesh(
+    new THREE.CylinderGeometry(3, 3, 60, 12),
+    new THREE.MeshPhongMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.3 })
+  );
+  well.visible = false;
+  scene.add(well);
+  wellMeshes.push(well);
+}
+
 let cachedColormap = null;
+let legendGradient = null; // D7: cache legend gradient string
 
 function ensureSurface(nrow, ncol) {
-  if (surfaceMesh && surfaceGeo.parameters.nrow === nrow && surfaceGeo.parameters.ncol === ncol) return;
-  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceGeo.dispose(); surfaceMesh.material.dispose(); }
-  if (trajLine) { scene.remove(trajLine); trajLine.geometry.dispose(); trajLine.material.dispose(); }
-  wellGroup.clear();
+  if (surfaceMesh && surfaceGeo._nrow === nrow && surfaceGeo._ncol === ncol) return;
+  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceGeo.dispose(); surfaceMesh.material.dispose(); surfaceMesh = null; }
 
   surfaceGeo = new THREE.BufferGeometry();
-  surfaceGeo.parameters = { nrow, ncol };
+  surfaceGeo._nrow = nrow;
+  surfaceGeo._ncol = ncol;
   const n = nrow * ncol;
   surfaceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   surfaceGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
@@ -134,11 +162,18 @@ function ensureSurface(nrow, ncol) {
   scene.add(surfaceMesh);
 }
 
+function buildLegendGradient(cm) {
+  // D7: build once and cache
+  const stops = cm.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`);
+  legendGradient = `linear-gradient(to top, ${stops.join(',')})`;
+  document.getElementById('legend').style.background = legendGradient;
+}
+
 function updateSurface(data) {
-  const { nrow, ncol, extentX, extentY, zTop, zBot, zScale, heads, headMin, headMax } = data;
-  if (!cachedColormap) cachedColormap = data.colormap || null;
+  const { nrow, ncol, extentX, extentY, zTop, zBot, zExaggeration, heads, headMin, headMax } = data;
   ensureSurface(nrow, ncol);
 
+  const zExag = zExaggeration || 1.0;
   const hRange = Math.max(headMax - headMin, 1e-6);
   const dx = extentX / ncol, dy = extentY / nrow;
   const posAttr = surfaceGeo.attributes.position;
@@ -151,7 +186,8 @@ function updateSurface(data) {
       const h = heads[i][j];
       const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
       const ci = Math.min(Math.floor(t * (cm.length - 1)), cm.length - 1);
-      posAttr.setXYZ(idx, j * dx, zBot + (h - zBot) * (zScale / Math.max(zTop - zBot, 1)), (nrow - 1 - i) * dy);
+      // D8: use zExaggeration as a real vertical scale factor
+      posAttr.setXYZ(idx, j * dx, zBot + (h - zBot) * zExag, (nrow - 1 - i) * dy);
       colAttr.setXYZ(idx, cm[ci][0], cm[ci][1], cm[ci][2]);
     }
   }
@@ -159,39 +195,42 @@ function updateSurface(data) {
   colAttr.needsUpdate = true;
   surfaceGeo.computeVertexNormals();
 
-  // Trajectory
-  if (data.trajectory && data.trajectory.length > 1) {
-    if (trajLine) { scene.remove(trajLine); trajLine.geometry.dispose(); trajLine.material.dispose(); }
-    const tPos = new Float32Array(data.trajectory.length * 3);
-    data.trajectory.forEach((pt, i) => {
-      tPos[i*3] = pt.x; tPos[i*3+1] = pt.z; tPos[i*3+2] = pt.y;
-    });
-    const tGeo = new THREE.BufferGeometry();
-    tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
-    trajLine = new THREE.Line(tGeo, new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2 }));
-    scene.add(trajLine);
-  } else if (trajLine) { scene.remove(trajLine); trajLine = null; }
+  // D1: In-place trajectory update (no allocation/disposal per frame)
+  const traj = data.trajectory;
+  if (traj && traj.length > 1) {
+    const n = Math.min(traj.length, MAX_TRAJ);
+    const tPos = trajGeo.attributes.position.array;
+    for (let i = 0; i < n; i++) {
+      tPos[i*3]   = traj[i][0];
+      tPos[i*3+1] = traj[i][2]; // z
+      tPos[i*3+2] = traj[i][1]; // y
+    }
+    trajGeo.setDrawRange(0, n);
+    trajGeo.attributes.position.needsUpdate = true;
+    trajLine.visible = true;
+  } else {
+    trajGeo.setDrawRange(0, 0);
+    trajLine.visible = false;
+  }
 
-  // Wells
-  wellGroup.clear();
-  if (data.wells) {
-    data.wells.forEach(w => {
+  // D1: In-place well update (no clear/recreate)
+  const wells = data.wells || [];
+  for (let i = 0; i < MAX_WELLS; i++) {
+    if (i < wells.length) {
+      const w = wells[i];
+      const m = wellMeshes[i];
+      m.visible = true;
+      m.position.set(w.x, 30, w.y);
       const isPump = w.q > 0;
-      const color = isPump ? 0x00ffcc : 0xff4444;
-      const well = new THREE.Mesh(
-        new THREE.CylinderGeometry(3, 3, 60, 12),
-        new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: 0.3 })
-      );
-      well.position.set(w.x, 30, w.y);
-      wellGroup.add(well);
-    });
+      m.material.color.setHex(isPump ? 0x00ffcc : 0xff4444);
+      m.material.emissive.setHex(isPump ? 0x00ffcc : 0xff4444);
+    } else {
+      wellMeshes[i].visible = false;
+    }
   }
 
-  // Legend
-  if (cachedColormap) {
-    const legend = document.getElementById('legend');
-    legend.style.background = `linear-gradient(to top, ${cachedColormap.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`).join(',')})`;
-  }
+  // Legend (D7: only set if not yet cached)
+  if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
   document.getElementById('legend-max').textContent = headMax.toFixed(1);
   document.getElementById('legend-min').textContent = headMin.toFixed(1);
   document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m`;
@@ -200,20 +239,38 @@ function updateSurface(data) {
 // ─── Data fetching ───
 let playing = false;
 let pollInterval = 100;
+let statePollTimer = null; // D6: conditional polling
 
 async function fetchFrame() {
   try {
     const res = await fetch('/api/data');
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
+
+    // Error surfacing (D4)
+    if (data.heads === null || data.error) {
+      document.getElementById('error-banner').style.display = 'block';
+      document.getElementById('error-msg').textContent = data.error || 'Environment returned no data';
+      return;
+    }
+    document.getElementById('error-banner').style.display = 'none';
+
     // Fetch colormap once if not cached
     if (!cachedColormap) {
       try {
         const cmRes = await fetch('/api/colormap');
-        if (cmRes.ok) { const cmData = await cmRes.json(); cachedColormap = cmData.colormap; }
+        if (cmRes.ok) {
+          const cmData = await cmRes.json();
+          cachedColormap = cmData.colormap;
+          buildLegendGradient(cachedColormap); // D7: build gradient once
+        }
       } catch(e) {}
     }
-    if (!cachedColormap && data.colormap) cachedColormap = data.colormap;
+    if (!cachedColormap && data.colormap) {
+      cachedColormap = data.colormap;
+      buildLegendGradient(cachedColormap);
+    }
+
     updateSurface(data);
     document.getElementById('status').textContent = '';
   } catch (e) {
@@ -225,6 +282,33 @@ async function sendCmd(path, body) {
   try { await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : '{}' }); } catch(e) {}
 }
 
+// D6: Conditional state polling — only while playing
+function startStatePoll() {
+  if (statePollTimer) return;
+  statePollTimer = setInterval(pollState, 500);
+}
+function stopStatePoll() {
+  if (statePollTimer) { clearInterval(statePollTimer); statePollTimer = null; }
+}
+async function pollState() {
+  try {
+    const res = await fetch('/api/state');
+    const st = await res.json();
+    if (st.playing !== playing) { setPlaying(st.playing); syncPoll(); }
+    if (st.speed) {
+      const s = parseFloat(st.speed);
+      if (s > 0 && s <= 4) {
+        document.getElementById('speed-slider').value = s;
+        document.getElementById('speed-val').textContent = s + 'x';
+        pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
+      }
+    }
+  } catch(e) {}
+}
+function syncPoll() {
+  playing ? startStatePoll() : stopStatePoll();
+}
+
 function setPlaying(v) {
   playing = v;
   document.getElementById('btn-play').classList.toggle('active', v);
@@ -232,8 +316,8 @@ function setPlaying(v) {
 }
 
 // ─── Controls ───
-document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); };
-document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); };
+document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); syncPoll(); };
+document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); syncPoll(); };
 document.getElementById('btn-step').onclick = () => { sendCmd('/api/step'); fetchFrame(); };
 const slider = document.getElementById('speed-slider');
 slider.oninput = () => {
@@ -243,9 +327,9 @@ slider.oninput = () => {
   pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
 };
 
-// M2: Keyboard shortcuts
+// Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space') { e.preventDefault(); playing ? (sendCmd('/api/pause'), setPlaying(false)) : (sendCmd('/api/play'), setPlaying(true)); }
+  if (e.code === 'Space') { e.preventDefault(); playing ? (sendCmd('/api/pause'), setPlaying(false), syncPoll()) : (sendCmd('/api/play'), setPlaying(true), syncPoll()); }
   else if (e.key === '.') { sendCmd('/api/step'); fetchFrame(); }
 });
 
@@ -261,23 +345,6 @@ function animate() {
   }
   renderer.render(scene, camera);
 }
-
-// Poll for playing state from server
-setInterval(async () => {
-  try {
-    const res = await fetch('/api/state');
-    const st = await res.json();
-    if (st.playing !== playing) setPlaying(st.playing);
-    if (st.speed) {
-      const s = parseFloat(st.speed);
-      if (s > 0 && s <= 4) {
-        slider.value = s;
-        document.getElementById('speed-val').textContent = s + 'x';
-        pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
-      }
-    }
-  } catch(e) {}
-}, 500);
 
 // Initial fetch
 fetchFrame();

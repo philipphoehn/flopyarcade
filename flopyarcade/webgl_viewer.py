@@ -66,7 +66,13 @@ class WebGLViewer:
         self.host = host
         self.nsteps = nsteps
         self.fps = fps
-        self.colormap = _build_colormap(128)
+        # D5: Try env's colormap first, fall back to built-in
+        self.colormap = None
+        _env_cm = getattr(env, 'colormap', None) or getattr(env, 'get_colormap', lambda: None)()
+        if _env_cm is not None and len(_env_cm) >= 2:
+            self.colormap = [[round(v, 4) for v in c] for c in _env_cm]
+        if self.colormap is None:
+            self.colormap = _build_colormap(128)
         self._stop_event = threading.Event()
         self._state = {"step": 0, "playing": False, "speed": 1.0}
         self._lock = threading.Lock()
@@ -97,9 +103,7 @@ class WebGLViewer:
             if h is not None:
                 break
         if h is None:
-            # Try obs-based reconstruction
-            nrow, ncol = self._grid_dims()
-            return np.full((nrow, ncol), 50.0)
+            return None
         return np.asarray(h, dtype=np.float64).reshape(self._grid_dims())
 
     def _current_trajectory(self) -> list:
@@ -132,6 +136,21 @@ class WebGLViewer:
         ex, ey = self._extent()
         ztop, zbot = self._z_bounds()
         heads = self._current_heads()
+
+        if heads is None:
+            return {
+                "nrow": nrow,
+                "ncol": ncol,
+                "extentX": ex,
+                "extentY": ey,
+                "zTop": ztop,
+                "zBot": zbot,
+                "heads": None,
+                "error": "No head data available from environment",
+                "step": self._state["step"],
+                "totalSteps": self.nsteps,
+            }
+
         hmin = float(heads.min())
         hmax = float(heads.max())
 
@@ -142,7 +161,7 @@ class WebGLViewer:
             "extentY": ey,
             "zTop": ztop,
             "zBot": zbot,
-            "zScale": max(ztop - zbot, 1.0),
+            "zExaggeration": 1.0,
             "heads": heads.tolist(),
             "headMin": hmin,
             "headMax": hmax,
@@ -172,6 +191,8 @@ class WebGLViewer:
         viewer = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
             def log_message(self, fmt, *args):
                 pass  # silence
 
@@ -228,7 +249,7 @@ class WebGLViewer:
                     cmd = {}
 
                 if self.path == "/api/step":
-                    viewer.step_env()
+                    self.step_env()
                     self._json(200, {"ok": True, "step": viewer._state["step"]})
                 elif self.path == "/api/play":
                     viewer._state["playing"] = True
@@ -266,7 +287,7 @@ class WebGLViewer:
                     playing = self._state.get("playing", False)
                     speed = self._state.get("speed", 1.0)
                 if playing:
-                    viewer.step_env()
+                    self.step_env()
                 time.sleep(1.0 / (self.fps * max(speed, 0.1)))
 
         t = threading.Thread(target=_auto_step, daemon=True)
