@@ -49,6 +49,7 @@ classifiers = [
 
 [project.scripts]
 flopyarcade-benchmark = 'flopyarcade.benchmark:_cli_main'
+flopyarcade-view3d = 'flopyarcade.webgl_viewer:main'
 
 [project.optional-dependencies]
 solvers = [
@@ -78,6 +79,7 @@ include = ["flopyarcade*"]
 exclude = ["BRANCH_ANALYSIS*", "mac-build*", "tools*", "examples*", "docs*"]
 
 [tool.setuptools.package-data]
+"flopyarcade" = ["webgl_viewer.html"]
 "flopyarcade.tests" = ["golden_outputs.json"]
 
 [tool.setuptools.exclude-package-data]
