@@ -1,0 +1,9 @@
+name: flopyarcade
+dependencies:
+  - python=3.12
+  - pip
+  - nodejs
+  - ffmpeg
+  - pip:
+    - flopyarcade
+    - jupyter
