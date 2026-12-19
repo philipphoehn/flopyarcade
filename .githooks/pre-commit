@@ -1,0 +1,11 @@
+#!/bin/sh
+# Failsafe: reject any commit that stages .a0proj/ or .agent_state/
+forbidden="^\.a0proj/|^\.agent_state/"
+matches=$(git diff --cached --name-only 2>/dev/null | grep -E "$forbidden")
+if [ -n "$matches" ]; then
+  echo "BLOCKED: commit rejected — forbidden paths detected (privacy):" >&2
+  echo "$matches" | sed 's/^/  /' >&2
+  echo "Remove these files from staging: git reset HEAD -- <path>" >&2
+  exit 1
+fi
+exit 0
