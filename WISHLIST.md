@@ -11,7 +11,7 @@
 - Multi-objective Pareto frontiers (drawdown vs. energy cost)
 
 ## Nice-to-Have Features
-- 3D interactive WebGL viewer (Three.js)
+- 3D interactive WebGL viewer (Three.js) — ✅ implemented on `feat/webgl-viewer` (pending user testing)
 - Leaderboard API + auto-submission
 - Multi-agent environments (cooperative pumping)
 - Real-time coupling with OpenMando / FEFLOW
