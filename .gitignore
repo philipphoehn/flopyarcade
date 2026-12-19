@@ -35,3 +35,4 @@ flopyarcade/temp/
 dist/
 build/
 *.egg-info/
+_build/
