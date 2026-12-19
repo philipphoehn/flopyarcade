@@ -90,6 +90,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.target.set(0, 50, 0);
+controls.maxPolarAngle = Math.PI / 2 - 0.05;
 
 // Lighting
 const ambient = new THREE.AmbientLight(0x404060, 0.8);
@@ -115,6 +116,12 @@ trajGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRA
 const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xff00cc, linewidth: 2, vertexColors: false }));
 trajLine.visible = false;
 scene.add(trajLine);
+const tipSphere = new THREE.Mesh(
+  new THREE.SphereGeometry(4, 16, 16),
+  new THREE.MeshPhongMaterial({ color: 0xff00cc, emissive: 0xff00cc, emissiveIntensity: 0.8 })
+);
+tipSphere.visible = false;
+scene.add(tipSphere);
 
 // Well pool (max 20 wells)
 const MAX_WELLS = 20;
@@ -128,6 +135,17 @@ for (let i = 0; i < MAX_WELLS; i++) {
   scene.add(well);
   wellMeshes.push(well);
 }
+
+// Protection zone wireframe
+const pzGeo = new THREE.BufferGeometry();
+const PZ_SEGMENTS = 64;
+const pzPos = new Float32Array(PZ_SEGMENTS * 3);
+pzGeo.setAttribute('position', new THREE.BufferAttribute(pzPos, 3));
+const pzMat = new THREE.LineBasicMaterial({ color: 0x00ff88, linewidth: 2, transparent: true, opacity: 0.7 });
+const pzLine = new THREE.LineLoop(pzGeo, pzMat);
+pzLine.visible = false;
+scene.add(pzLine);
+
 
 let cachedColormap = null;
 let legendGradient = null; // D7: cache legend gradient string
@@ -214,6 +232,12 @@ function updateSurface(data) {
     trajGeo.setDrawRange(0, n);
     trajGeo.attributes.position.needsUpdate = true;
     trajLine.visible = true;
+    // Add particle sphere at trajectory tip
+    if (tipSphere) {
+      const lastPt = traj[traj.length - 1];
+      if (lastPt) tipSphere.position.set(lastPt[0]+(ox||0), lastPt[2]||lastPt[1], lastPt[1]+(oy||0));
+      tipSphere.visible = true;
+    }
   } else {
     trajGeo.setDrawRange(0, 0);
     trajLine.visible = false;
@@ -226,7 +250,7 @@ function updateSurface(data) {
       const w = wells[i];
       const m = wellMeshes[i];
       m.visible = true;
-      m.position.set(w.x, 30, w.y);
+      m.position.set(w.x + (ox||0), zTop + 10, w.y + (oy||0));
       // P2: Match 2D render convention (Q>0=blue/injection, Q<0=red/pumping, Q=0=gray)
       const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
       m.material.color.setHex(wColor);
@@ -238,9 +262,39 @@ function updateSurface(data) {
 
   // Legend (D7: only set if not yet cached)
   if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
+  // Update protection zone
+  if (data.protectionZone) {
+    const pz = data.protectionZone;
+    if (pz.type === 'circle') {
+      for (let i = 0; i < PZ_SEGMENTS; i++) {
+        const a = (i / PZ_SEGMENTS) * Math.PI * 2;
+        pzPos[i*3] = pz.cx + Math.cos(a) * pz.r;
+        pzPos[i*3+1] = zTop + 1;
+        pzPos[i*3+2] = pz.cy + Math.sin(a) * pz.r;
+      }
+      pzGeo.attributes.position.needsUpdate = true;
+      pzLine.visible = true;
+    } else if (pz.type === 'rect') {
+      // Rectangle: 4 corners + close
+      const corners = [[pz.x0,pz.y0],[pz.x1,pz.y0],[pz.x1,pz.y1],[pz.x0,pz.y1]];
+      for (let i = 0; i < 4; i++) {
+        const ci = (i % 4) * 16; // use first 4 of 64 slots, repeat for line loop
+      }
+      // Simpler: just use first 4 points
+      pzPos[0]=pz.x0; pzPos[1]=zTop+1; pzPos[2]=pz.y0;
+      pzPos[3]=pz.x1; pzPos[4]=zTop+1; pzPos[5]=pz.y0;
+      pzPos[6]=pz.x1; pzPos[7]=zTop+1; pzPos[8]=pz.y1;
+      pzPos[9]=pz.x0; pzPos[10]=zTop+1; pzPos[11]=pz.y1;
+      pzGeo.setDrawRange(0, 4);
+      pzGeo.attributes.position.needsUpdate = true;
+      pzLine.visible = true;
+    }
+  } else {
+    pzLine.visible = false;
+  }
   document.getElementById('legend-max').textContent = headMax.toFixed(1);
   document.getElementById('legend-min').textContent = headMin.toFixed(1);
-  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m`;
+  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m<br>Reward: ${data.reward !== undefined ? data.reward.toFixed(3) : 'N/A'} | Cum: ${data.cumReward !== undefined ? data.cumReward.toFixed(2) : 'N/A'}`;
 }
 
 // ─── Data fetching ───
