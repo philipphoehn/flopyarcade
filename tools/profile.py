@@ -34,16 +34,19 @@ def parse_args():
     p.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
     p.add_argument("--output-dir", default=None,
                    help="Output directory (default: tools/profile_results/)")
+    p.add_argument("--solver-backend", default=None, choices=[None, "numba", "direct"],
+                   help="Alternative solver: numba (PCG) or direct (SuperLU). Default: MODFLOW subprocess.")
     return p.parse_args()
 
 
-def run_game_loop(envtype, n_episodes, max_steps, seed):
+def run_game_loop(envtype, n_episodes, max_steps, seed, solver_backend=None):
     """Run the actual game loop to profile."""
     from flopyarcade import FloPyArcade
 
     total_reward = 0.0
     for ep in range(n_episodes):
-        game = FloPyArcade(ENVTYPE=envtype, flagRender=False, NAGENTSTEPS=max_steps)
+        game = FloPyArcade(ENVTYPE=envtype, flagRender=False, NAGENTSTEPS=max_steps,
+                          solverBackend=solver_backend)
         obs = game.reset(seed=seed + ep)
         for step in range(max_steps):
             action = game.action_space.sample()
@@ -106,7 +109,8 @@ def main():
     profiler = cProfile.Profile()
     t0 = time.perf_counter()
     profiler.enable()
-    total_reward = run_game_loop(args.envtype, args.episodes, args.steps, args.seed)
+    total_reward = run_game_loop(args.envtype, args.episodes, args.steps, args.seed,
+                                solver_backend=args.solver_backend)
     profiler.disable()
     wall_time = time.perf_counter() - t0
 
@@ -117,6 +121,7 @@ def main():
     # Build structured JSON
     result = {
         "envtype": args.envtype,
+        "solver": args.solver_backend or "modflow",
         "episodes": args.episodes,
         "max_steps": args.steps,
         "seed": args.seed,
