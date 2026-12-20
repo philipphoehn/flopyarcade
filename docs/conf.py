@@ -4,7 +4,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 project = "FloPyArcade"
-copyright = "2024-2026, Philipp Hoehn"
+copyright = "2020-2026, Philipp Hoehn"
 author = "Philipp Hoehn"
 release = "0.8.3"
 version = "0.8"
