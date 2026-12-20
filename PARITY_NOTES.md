@@ -145,3 +145,14 @@ Verified at IDENTICAL step count (1 step, seed 42): surrogate='none' and solver_
 => Two coupled defects on the Green's path: (a) north/south boundary rows are transposed relative to MODFLOW CHD, (b) a per-seed constant offset consistent with a frozen h_base (min 56 / max 60) that cannot track the live action-mutated aVN/aVS which actions.py update_action_1d moves by 0.5 per discrete action.
 EXACT FIX (not done here): in flopyarcade/surrogates/greens_lookup.py predict/_state_key + flopyarcade/surrogates/greens_build.py, make the (aVN,aVS) state indexing and the imposed edge rows match MODFLOW CHD6 exactly (row0=south, rowlast=north) and drive them from the LIVE action values instead of the frozen h_base.
 GATE: head max 2.2-5.8 >> 1e-3 -> NOT PUBLISHED. version stays 0.8.6. No fudge factors, no calibration scalars.
+
+## DECISIVE: NORTH/SOUTH BOUNDARY ROWS ARE EXCHANGED BETWEEN BACKENDS (clean measurement)
+Forced IDENTICAL step count (8 steps, action 0, 1s-d GRID=100), heads compared A=surrogate 'none' (mf2005) vs B=surrogate 'greens':
+  s7   A row0=55.1197 rowlast=52.3052 | B row0=52.3052 rowlast=55.1197  head max=2.8144 rmse=1.3334
+  s42  A row0=55.8029 rowlast=53.4982 | B row0=53.4982 rowlast=55.8029  head max=2.3047 rmse=1.0880
+  s123 A row0=53.1446 rowlast=54.7859 | B row0=54.7859 rowlast=53.1446  head max=1.6413 rmse=0.7793
+In every seed the two boundary Dirichlet values are EXACTLY TRANSPOSED, and the head max-abs-diff equals |aVS-aVN| for that seed (s42: 2.3047 = 55.8029-53.4982).
+=> This REFUTES the timing/step-count explanation. ROOT CAUSE = row-convention defect: the Green's path and the MODFLOW path label env row 0 as opposite edges (south vs north). The surrogate imposes the aVN/aVS Dirichlet pair on the wrong edges.
+NOT A TOLERANCE ISSUE, NOT the conductance stencil, NOT the row/col->x/y orientation of the whole field (flipud/T/rot180 do not collapse it, only the two boundary rows transpose).
+EXACT FIX (bounded, NOT applied here): in flopyarcade/surrogates/greens_lookup.py (predict/_state_key) and/or flopyarcade/surrogates/greens_build.py, impose actionValueSouth on row 0 and actionValueNorth on the last row to match env_base.py:1563-1564 (strt[:,0,:]=actionValueSouth; strt[:,-1,:]=actionValueNorth), and rebuild/regenerate the 100x100 1s-d Green's table accordingly.
+GATE head max<1e-3 NOT MET (measured 1.64-2.81). NOT PUBLISHED. version stays 0.8.6.
