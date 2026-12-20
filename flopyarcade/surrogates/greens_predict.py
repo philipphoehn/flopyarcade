@@ -53,7 +53,7 @@ def _download_table(candidate: Path) -> Path:
         raise FileNotFoundError(
             f"No local table and download failed: {e}\n"
             f"URL was: {url}\n"
-            f"Build locally: python -m flopyarcade.surrogates.greens_build --envtype {envtype}\n"
+            f"Build locally: python -m flopyarcade.surrogates.greens_build --envtype {candidate.name}\n"
             f"Or place the file at: {candidate}"
         ) from e
     return candidate
