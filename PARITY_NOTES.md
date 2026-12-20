@@ -136,3 +136,12 @@ Forced IDENTICAL step counts (20 steps both backends, s42): north-row-mean MODFL
 GATE RESULT: head max 2.2-5.8 >> 1e-3 -> NOT PUBLISHED. version stays 0.8.6. No fudge factors applied.
 
 ## TESTS: correct path is flopyarcade/tests/ (repo has no top-level tests/); solver_parity run status recorded above.
+
+## CORRECTED ROOT CAUSE (supersedes earlier 'LU vs MF 2.3047' claim, which was a bad measurement)
+Verified at IDENTICAL step count (1 step, seed 42): surrogate='none' and solver_backend='direct' return IDENTICAL boundary rows.
+  row0 == actionValueSouth (59.8029) and rowlast == actionValueNorth (57.4982) for BOTH backends.
+=> The linear solver (direct LU / numba / MF6 PCG) is NOT the source of the 1s-d residual. Harmonic identity of the 5-point Laplacian residual per seed agrees.
+=> The residual lives entirely in the boundary STATE the Green's path presents: B row0 == A rowlast - c and B rowlast == A row0 - c, with c a multiple of 0.5 per seed (s1 -1.0, s7 -2.5, s42 +3.5, s123 +2.5).
+=> Two coupled defects on the Green's path: (a) north/south boundary rows are transposed relative to MODFLOW CHD, (b) a per-seed constant offset consistent with a frozen h_base (min 56 / max 60) that cannot track the live action-mutated aVN/aVS which actions.py update_action_1d moves by 0.5 per discrete action.
+EXACT FIX (not done here): in flopyarcade/surrogates/greens_lookup.py predict/_state_key + flopyarcade/surrogates/greens_build.py, make the (aVN,aVS) state indexing and the imposed edge rows match MODFLOW CHD6 exactly (row0=south, rowlast=north) and drive them from the LIVE action values instead of the frozen h_base.
+GATE: head max 2.2-5.8 >> 1e-3 -> NOT PUBLISHED. version stays 0.8.6. No fudge factors, no calibration scalars.
