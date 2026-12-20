@@ -20,6 +20,10 @@ Using h_old as initial guess gives 1-3 iterations for similar RHS.
 
 import numpy as np
 from numba import njit
+
+# Effective porosity used by MODPATH (prsity=0.2). Numba freezes module
+# globals as compile-time constants, so @njit kernels can read it.
+_EFFECTIVE_POROSITY = 0.2
 from time import time
 
 
@@ -246,8 +250,11 @@ def _advect_particle(h_int, px, py, nrow, ncol, K, dRow, dCol, dt, extentX, exte
     dh_dx = (h_e - h_w) / (2.0 * dCol)
     dh_dy = (h_n - h_s) / (2.0 * dRow)
 
-    vx = -K * dh_dx
-    vy = -K * dh_dy
+    # Seepage (pore) velocity: MODPATH advects v = q / n_e, not the bare Darcy
+    # flux q = -K*grad(h). Advecting with q alone moves n_e times too slowly.
+    n_e = _EFFECTIVE_POROSITY
+    vx = -(K / n_e) * dh_dx
+    vy = -(K / n_e) * dh_dy
 
     x_new = px + vx * dt
     y_new = py + vy * dt

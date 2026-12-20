@@ -171,6 +171,9 @@ class DirectSolverMixin:
         self._direct_K = K
         self._direct_Sy = Sy
         self._direct_dt = dt
+        self._direct_chd = (0.0, 0.0, 0.0, 0.0)
+        # Effective porosity for particle advection; must match MODPATH prsity.
+        self._direct_porosity = float(getattr(self, '_surrogate_porosity', 0.2))
         self._direct_Tx = Tx
         self._direct_Ty = Ty
         self._direct_nrow = nrow
@@ -303,11 +306,17 @@ class DirectSolverMixin:
             idx = self._direct_flat_to_int[flat]
             if idx >= 0:
                 return h_int[idx]
-            # Boundary cell: use CHD value
-            # For our purposes, clamp to nearest interior
-            r_c = max(1, min(r, nrow - 2))
-            c_c = max(1, min(c, ncol - 2))
-            return h_int[self._direct_flat_to_int[r_c * ncol + c_c]]
+            # Boundary cell: use the true CHD head. Clamping to the nearest
+            # interior head zeroed the boundary-parallel gradient term, which
+            # made advection too slow for particles sitting on a CHD boundary.
+            chd_w, chd_e, chd_n, chd_s = self._direct_chd
+            if c <= 0:
+                return chd_w
+            if c >= ncol - 1:
+                return chd_e
+            if r <= 0:
+                return chd_n
+            return chd_s
 
         # Central difference gradient
         h_c = get_head(row, col)
@@ -319,9 +328,13 @@ class DirectSolverMixin:
         dh_dx = (h_e - h_w) / (2.0 * dCol)
         dh_dy = (h_n - h_s) / (2.0 * dRow)
 
-        # Darcy velocity
-        vx = -K * dh_dx
-        vy = -K * dh_dy
+        # Seepage (pore) velocity. MODPATH advects with v = q / n_e, where
+        # q = -K*grad(h) is the Darcy flux (specific discharge) and n_e is the
+        # effective porosity (MODPATH prsity=0.2). Advecting with the bare Darcy
+        # flux made the surrogate particle travel n_e times too slowly per step.
+        n_e = self._direct_porosity
+        vx = -(K / n_e) * dh_dx
+        vy = -(K / n_e) * dh_dy
 
         # Euler step
         x_new = particle_x + vx * dt
@@ -381,6 +394,11 @@ class DirectSolverMixin:
             # South (row nRow-1)
             h_full[(self.nRow - 1) * self.nCol + c] = chd_south
 
+        # Store CHD heads for the advection gradient stencil (boundary cells).
+        self._direct_chd = (
+            float(np.mean(chd_west)), float(np.mean(chd_east)),
+            float(np.mean(chd_north)), float(np.mean(chd_south)),
+        )
         h_3d = h_full.reshape(1, self.nRow, self.nCol)
 
         # Advect particle (use particleCoords which are in display/standard space)
