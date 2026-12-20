@@ -84,13 +84,35 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a0a12, 0.0006);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 50000);
-camera.position.set(300, 200, 300);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
-controls.target.set(0, 50, 0);
 controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+// ─── Domain centring ───
+// The grid used to be drawn from (minX, minY) into the +x/+z quadrant while
+// the orbit target sat at the origin, so the domain (and everything drawn on
+// it) fell off-screen. All planar coordinates are now shifted by ox/oy so the
+// domain is centred on the world origin, and the camera/target is fitted once.
+let ox = 0;      // world-x offset applied to every planar x
+let oy = 0;      // world-z offset applied to every planar y
+let cellSize = 1.0;
+let fitted = false;
+
+function fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag) {
+  const maxExt = Math.max(extentX, extentY);
+  const midHead = (headMin + headMax) / 2;
+  const ySurf = zBot + (midHead - zBot) * zExag;
+  const dist = maxExt * 1.6;
+  controls.target.set(0, ySurf, 0);
+  camera.position.set(dist * 0.55, ySurf + dist * 0.5, dist * 0.55);
+  camera.near = Math.max(dist / 1000, 0.01);
+  camera.far = dist * 50;
+  camera.updateProjectionMatrix();
+  controls.update();
+  fitted = true;
+}
 
 // Lighting
 const ambient = new THREE.AmbientLight(0x404060, 0.8);
@@ -107,46 +129,101 @@ scene.add(neon);
 let surfaceMesh = null;
 let surfaceGeo = null;
 
-// Pre-allocated trajectory (max 200 points)
-const MAX_TRAJ = 200;
-const trajGeo = new THREE.BufferGeometry();
-trajGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
-trajGeo.setDrawRange(0, 0);
-trajGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRAJ * 3), 3));
-const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xff44ff, linewidth: 1, vertexColors: true }));
-trajLine.visible = false;
-scene.add(trajLine);
-const tipSphere = new THREE.Mesh(
-  new THREE.SphereGeometry(4, 16, 16),
-  new THREE.MeshPhongMaterial({ color: 0xff00cc, emissive: 0xff00cc, emissiveIntensity: 0.8 })
-);
-tipSphere.visible = false;
-scene.add(tipSphere);
+// ─── Particle trail: instanced beads ───
+// WebGL ignores LineBasicMaterial.linewidth, so the trail used to be a
+// 1px wire that vanished at any zoom. Every particle history is now drawn
+// as a chain of real spheres whose radius is derived from the cell size.
+const MAX_PATHS = 8;
+const MAX_BEADS = 1500;
+const beadGeo = new THREE.SphereGeometry(1, 12, 8);
+const beadMat = new THREE.MeshPhongMaterial({ shininess: 60, emissiveIntensity: 0.6 });
+const beads = new THREE.InstancedMesh(beadGeo, beadMat, MAX_BEADS);
+beads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+beads.frustumCulled = false;
+beads.count = 0;
+beads.visible = false;
+scene.add(beads);
 
-// Well pool (max 20 wells)
+// Larger emissive marker at each path's current position
+const tipGeo = new THREE.SphereGeometry(1, 18, 12);
+const tipMat = new THREE.MeshPhongMaterial({ color: 0xff00cc, emissive: 0xff00cc, emissiveIntensity: 0.9 });
+const tipMarkers = [];
+for (let i = 0; i < MAX_PATHS; i++) {
+  const m = new THREE.Mesh(tipGeo, tipMat);
+  m.visible = false;
+  scene.add(m);
+  tipMarkers.push(m);
+}
+
+// Scratch objects reused every frame (no per-frame allocation)
+const _m4 = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _pos = new THREE.Vector3();
+const _scl = new THREE.Vector3();
+const _col = new THREE.Color();
+
+// Well pool (max 20): unit cylinders scaled per frame, so the marker
+// radius/height follow the cell size instead of a fixed 3x60 world unit
+// box that was invisible on a 100-unit domain.
 const MAX_WELLS = 20;
 const wellMeshes = [];
 for (let i = 0; i < MAX_WELLS; i++) {
   const well = new THREE.Mesh(
-    new THREE.CylinderGeometry(3, 3, 60, 12),
-    new THREE.MeshPhongMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.3 })
+    new THREE.CylinderGeometry(1, 1, 1, 16),
+    new THREE.MeshPhongMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.35 })
   );
   well.visible = false;
   scene.add(well);
   wellMeshes.push(well);
 }
 
-// Protection zone wireframe
-const pzGeo = new THREE.BufferGeometry();
-const PZ_SEGMENTS = 64;
-const pzPos = new Float32Array(PZ_SEGMENTS * 3);
-pzGeo.setAttribute('position', new THREE.BufferAttribute(pzPos, 3));
-const pzMat = new THREE.LineBasicMaterial({ color: 0x00ff88, linewidth: 1, transparent: true, opacity: 1.0 });
-// Second wireframe ring slightly above for visibility
-const pzMat2 = new THREE.LineBasicMaterial({ color: 0x88ffcc, linewidth: 1, transparent: true, opacity: 0.8 });
-const pzLine = new THREE.LineLoop(pzGeo, pzMat);
-pzLine.visible = false;
-scene.add(pzLine);
+// Protection zone rings: flat-lying tori with a real, world-unit tube
+// thickness. A LineLoop was sub-pixel at any useful zoom, so it drew
+// nothing. Geometries are cached per (radius, tube) pair and shared.
+const MAX_RINGS = 8;
+const ringGeos = {};
+const ringMeshes = [];
+for (let i = 0; i < MAX_RINGS; i++) {
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.05, 12, 96),
+    new THREE.MeshBasicMaterial({ color: 0x00ffcc, transparent: true, opacity: 0.9 })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.visible = false;
+  scene.add(ring);
+  ringMeshes.push(ring);
+}
+
+function ringGeometry(radius, tube) {
+  const key = radius.toFixed(4) + ':' + tube.toFixed(4);
+  let geo = ringGeos[key];
+  if (!geo) {
+    geo = new THREE.TorusGeometry(radius, tube, 12, 96);
+    ringGeos[key] = geo;
+  }
+  return geo;
+}
+
+// World units covered by one screen pixel at the current camera distance.
+// Everything drawn on the head surface is floored by this so no marker can
+// collapse below one pixel (the old fixed 3x60 well box vanished entirely).
+function worldPerPixel() {
+  const dist = Math.max(camera.position.distanceTo(controls.target), 1e-3);
+  const vFov = (camera.fov * Math.PI) / 180;
+  return (2 * Math.tan(vFov / 2) * dist) / Math.max(window.innerHeight, 1);
+}
+
+// Same vertical transform the surface uses: head -> world y
+function headY(h, zBot, zExag) {
+  return zBot + (h - zBot) * zExag;
+}
+
+// Distinct hues so overlapping particle trails stay separable
+const TRAIL_HUES = [0.83, 0.52, 0.11, 0.45, 0.95, 0.66, 0.02, 0.3];
+
+function isNum(v) {
+  return typeof v === 'number' && isFinite(v);
+}
 
 
 let cachedColormap = null;
@@ -196,7 +273,16 @@ function updateSurface(data) {
   const zExag = zExaggeration || 1.0;
   const hRange = Math.max(headMax - headMin, 1e-6);
   const dx = extentX / ncol, dy = extentY / nrow;
-  const ox = minX || 0, oy = minY || 0;  // D11: grid origin offsets
+  // World units covered by one screen pixel: every marker on the surface is
+  // floored by this so none of them can collapse below a visible size.
+  const wxpp = worldPerPixel();
+  // D11: centre the grid on the world origin. Drawing from (minX, minY) into
+  // the +x/+z quadrant while the orbit target sat at the origin is what
+  // pushed the domain and all its markers out of frame.
+  ox = (minX || 0) - extentX / 2;
+  oy = (minY || 0) - extentY / 2;
+  cellSize = data.cellSize || (dx + dy) / 2;
+  if (!fitted) fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag);
   const posAttr = surfaceGeo.attributes.position;
   const colAttr = surfaceGeo.attributes.color;
 
@@ -221,100 +307,112 @@ function updateSurface(data) {
   colAttr.needsUpdate = true;
   surfaceGeo.computeVertexNormals();
 
-  // D1: In-place trajectory update (no allocation/disposal per frame)
-  const traj = data.trajectory;
-  if (traj && traj.length > 1) {
-    const n = Math.min(traj.length, MAX_TRAJ);
-    const tPos = trajGeo.attributes.position.array;
-    // TRAJ_OFFSET: place trajectory 3 units above surface
-    const TRAJ_OFFSET = 3;
-    for (let i = 0; i < n; i++) {
-      const tx = traj[i][0] + (ox||0);
-      const ty = traj[i][1] + (oy||0);
-      const tz = traj[i][2]; // head value
-      // Same z-transform as surface: zBot + (h - zBot) * zExag
-      const surfY = zBot + (tz - zBot) * zExag;
-      tPos[i*3]   = tx;
-      tPos[i*3+1] = surfY + TRAJ_OFFSET;
-      tPos[i*3+2] = ty;
-    }
-    // Vertex colors: dim start → bright tip
-    const tCol = trajGeo.attributes.color.array;
-    for (let i = 0; i < n; i++) {
-      const t2 = n > 1 ? i / (n - 1) : 1;
-      tCol[i*3]   = 0.3 + 0.7 * t2;  // R
-      tCol[i*3+1] = 0.1 + 0.2 * t2;  // G
-      tCol[i*3+2] = 0.8 + 0.2 * t2;  // B
-    }
-    trajGeo.attributes.color.needsUpdate = true;
-    trajGeo.setDrawRange(0, n);
-    trajGeo.attributes.position.needsUpdate = true;
-    trajLine.visible = true;
-    // Add particle sphere at trajectory tip
-    if (tipSphere) {
-      const lastPt = traj[traj.length - 1];
-      if (lastPt) {
-        const ltx = lastPt[0] + (ox||0);
-        const lty = lastPt[1] + (oy||0);
-        const ltz = lastPt[2];
-        const lSurfY = zBot + (ltz - zBot) * zExag;
-        tipSphere.position.set(ltx, lSurfY + TRAJ_OFFSET, lty);
-      }
-      tipSphere.visible = true;
-    }
-  } else {
-    trajGeo.setDrawRange(0, 0);
-    trajLine.visible = false;
+  // ─── Particle trails: instanced bead chains ───
+  // WebGL ignores LineBasicMaterial.linewidth, so the old 1px Line vanished
+  // at any zoom. Every particle history is now a chain of real spheres whose
+  // radius follows the cell size and is floored by one screen pixel.
+  const rawPaths = (data.paths && data.paths.length) ? data.paths
+    : ((data.trajectory && data.trajectory.length) ? [data.trajectory] : []);
+  const beadR = Math.max(cellSize * 0.3, wxpp * 1.5);
+  const tipR = beadR * 2.25;
+  _q.set(0, 0, 0, 1);
+
+  // Zone circle lookup keyed by well position, so a well marker never
+  // outgrows its own protection zone.
+  const circles = (data.protectionZone && data.protectionZone.circles) || [];
+  const zoneByXY = {};
+  for (const c of circles) {
+    if (c && isNum(c.cx) && isNum(c.cy)) zoneByXY[c.cx + ',' + c.cy] = c;
   }
 
-  // D1: In-place well update (no clear/recreate)
+  let drawn = 0;
+  for (let p = 0; p < rawPaths.length; p++) {
+    const path = rawPaths[p];
+    const hue = TRAIL_HUES[p % TRAIL_HUES.length];
+
+    // Larger emissive marker at this path's current point
+    const marker = tipMarkers[p];
+    if (marker) {
+      const last = (path && path.length) ? path[path.length - 1] : null;
+      if (last && last.length >= 2) {
+        const lh = isNum(last[2]) ? last[2] : headMin;
+        marker.position.set(last[0] + ox, headY(lh, zBot, zExag) + tipR, last[1] + oy);
+        marker.scale.set(tipR, tipR, tipR);
+        marker.material.color.setHSL(hue, 0.9, 0.62);
+        marker.visible = true;
+      } else {
+        marker.visible = false;
+      }
+    }
+
+    if (!path || !path.length) continue;
+    for (let i = 0; i < path.length; i++) {
+      if (drawn >= MAX_BEADS) break;
+      const pt = path[i];
+      if (!pt || pt.length < 2) continue;
+      const h = isNum(pt[2]) ? pt[2] : headMin;
+      // Beads sit just above the head surface, never inside it
+      _pos.set(pt[0] + ox, headY(h, zBot, zExag) + beadR * 1.2, pt[1] + oy);
+      _scl.set(beadR, beadR, beadR);
+      _m4.compose(_pos, _q, _scl);
+      beads.setMatrixAt(drawn, _m4);
+      const t = path.length > 1 ? i / (path.length - 1) : 1;
+      _col.setHSL(hue, 0.85, 0.3 + 0.35 * t);
+      beads.setColorAt(drawn, _col);
+      drawn++;
+    }
+  }
+  for (let p = rawPaths.length; p < MAX_PATHS; p++) {
+    if (tipMarkers[p]) tipMarkers[p].visible = false;
+  }
+  beads.count = drawn;
+  beads.visible = drawn > 0;
+  if (drawn > 0) {
+    beads.instanceMatrix.needsUpdate = true;
+    if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
+  }
+
+  // ─── Wells: unit cylinders scaled per frame ───
   const wells = data.wells || [];
   for (let i = 0; i < MAX_WELLS; i++) {
-    if (i < wells.length) {
-      const w = wells[i];
-      const m = wellMeshes[i];
-      m.visible = true;
-      m.position.set(w.x + (ox||0), zTop + 10, w.y + (oy||0));
-      // P2: Match 2D render convention (Q>0=blue/injection, Q<0=red/pumping, Q=0=gray)
-      const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
-      m.material.color.setHex(wColor);
-      m.material.emissive.setHex(wColor);
-    } else {
-      wellMeshes[i].visible = false;
-    }
+    const m = wellMeshes[i];
+    if (i >= wells.length) { if (m.visible) m.visible = false; continue; }
+    const w = wells[i];
+    const h = isNum(w.h) ? w.h : headMin;
+    const zone = zoneByXY[w.x + ',' + w.y];
+    const cap = (zone && isNum(zone.r)) ? Math.max(zone.r * 0.5, wxpp) : Infinity;
+    const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
+    const height = Math.max(cellSize * 4.0, wxpp * 8.0);
+    // Stand the cylinder on the head surface: centre = surface + height/2
+    m.position.set(w.x + ox, headY(h, zBot, zExag) + height / 2, w.y + oy);
+    m.scale.set(r, height, r);
+    // 2D render.py convention: Q>0 injection (blue), Q<0 pumping (red), Q=0 gray
+    const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
+    m.material.color.setHex(wColor);
+    m.material.emissive.setHex(wColor);
+    m.visible = true;
   }
 
   // Legend (D7: only set if not yet cached)
   if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
-  // Update protection zone
-  if (data.protectionZone) {
-    const pz = data.protectionZone;
-    if (pz.type === 'circle') {
-      for (let i = 0; i < PZ_SEGMENTS; i++) {
-        const a = (i / PZ_SEGMENTS) * Math.PI * 2;
-        pzPos[i*3] = pz.cx + Math.cos(a) * pz.r;
-        pzPos[i*3+1] = zBot + (headMax - zBot) * zExag + 2;
-        pzPos[i*3+2] = pz.cy + Math.sin(a) * pz.r;
-      }
-      pzGeo.attributes.position.needsUpdate = true;
-      pzLine.visible = true;
-    } else if (pz.type === 'rect') {
-      // Rectangle: 4 corners + close
-      const corners = [[pz.x0,pz.y0],[pz.x1,pz.y0],[pz.x1,pz.y1],[pz.x0,pz.y1]];
-      for (let i = 0; i < 4; i++) {
-        const ci = (i % 4) * 16; // use first 4 of 64 slots, repeat for line loop
-      }
-      // Simpler: just use first 4 points
-      pzPos[0]=pz.x0; pzPos[1]=(zBot + (headMax - zBot) * zExag + 2); pzPos[2]=pz.y0;
-      pzPos[3]=pz.x1; pzPos[4]=(zBot + (headMax - zBot) * zExag + 2); pzPos[5]=pz.y0;
-      pzPos[6]=pz.x1; pzPos[7]=(zBot + (headMax - zBot) * zExag + 2); pzPos[8]=pz.y1;
-      pzPos[9]=pz.x0; pzPos[10]=(zBot + (headMax - zBot) * zExag + 2); pzPos[11]=pz.y1;
-      pzGeo.setDrawRange(0, 4);
-      pzGeo.attributes.position.needsUpdate = true;
-      pzLine.visible = true;
+
+  // ─── Protection zone: flat-lying tori with a real tube thickness ───
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const ring = ringMeshes[i];
+    if (i >= circles.length) { if (ring.visible) ring.visible = false; continue; }
+    const c = circles[i];
+    const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
+    const tube = Math.max(cellSize * 0.1, wxpp * 1.2);
+    const geo = ringGeometry(radius, tube);
+    if (ring.geometry !== geo) {
+      const old = ring.geometry;
+      ring.geometry = geo;
+      if (old) old.dispose();
     }
-  } else {
-    pzLine.visible = false;
+    const h = isNum(c.h) ? c.h : headMax;
+    ring.position.set(c.cx + ox, headY(h, zBot, zExag) + tube * 1.5, c.cy + oy);
+    ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
+    ring.visible = true;
   }
   document.getElementById('legend-max').textContent = headMax.toFixed(1);
   document.getElementById('legend-min').textContent = headMin.toFixed(1);
