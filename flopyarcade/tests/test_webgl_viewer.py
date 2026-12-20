@@ -145,6 +145,149 @@ class TestViewerData:
         assert len(viewer.colormap) == 128
 
 
+# ─── Particle paths (real FloPyEnv layout) ───
+
+class TestParticlePaths:
+    """Regression tests for the real FloPyEnv trajectory layout.
+
+    ``FloPyEnv.trajectories`` is a dict of axis -> list of per-particle
+    coordinate histories. Every particle must stay its own polyline instead
+    of being collapsed into a single point.
+    """
+
+    @staticmethod
+    def _real_shaped_env(nrow=6, ncol=6):
+        env = _SyntheticEnv(nrow, ncol)
+        env.reset()
+        # axis -> list of per-particle coordinate histories (2 particles)
+        env.trajectories = {
+            'x': [np.array([0.0, 1.0, 2.0, 3.0, 4.0]),
+                  np.array([10.0, 11.0, 12.0])],
+            'y': [np.array([5.0, 6.0, 7.0, 8.0, 9.0]),
+                  np.array([20.0, 21.0, 22.0])],
+            'z': [np.zeros(5), np.zeros(3)],
+        }
+        return env
+
+    def test_frame_data_has_paths_and_cell_size(self):
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        env.step(0)
+        data = WebGLViewer(env, port=9999)._make_frame_data()
+        assert 'paths' in data
+        assert 'cellSize' in data
+        assert isinstance(data['paths'], list)
+        assert data['cellSize'] > 0.0
+        assert 'paths' in data and 'cellSize' in data
+
+    def test_per_particle_ndarray_axes_give_one_path_each(self):
+        viewer = WebGLViewer(self._real_shaped_env(6, 6), port=9999)
+        paths = viewer._current_paths(viewer._current_heads())
+        assert len(paths) == 2
+        assert [len(p) for p in paths] == [5, 3]
+        data = viewer._make_frame_data()
+        assert len(data['paths']) == 2
+        assert [len(p) for p in data['paths']] == [5, 3]
+        # backwards-compatible single path is the longest one
+        assert data['trajectory'] == max(data['paths'], key=len)
+
+    def test_contiguous_chunks_chain_into_one_polyline(self):
+        # The real 1s-d env stores one particle's history as short chunks
+        # whose endpoints coincide; they must merge into a single polyline.
+        env = _SyntheticEnv(6, 6)
+        env.reset()
+        env.trajectories = {
+            'x': [np.array([0.0, 1.0]), np.array([1.0, 2.0]), np.array([2.0, 3.0])],
+            'y': [np.array([0.0, 1.0]), np.array([1.0, 2.0]), np.array([2.0, 3.0])],
+            'z': [np.zeros(2), np.zeros(2), np.zeros(2)],
+        }
+        viewer = WebGLViewer(env, port=9999)
+        paths = viewer._current_paths(viewer._current_heads())
+        assert len(paths) == 1
+        # 3 chunks x 2 points with 2 join points deduplicated -> 4 points
+        assert len(paths[0]) == 4
+
+    def test_plain_point_list_still_yields_one_path(self):
+        class _FlatEnv(_SyntheticEnv):
+            pass
+
+        env = _FlatEnv(6, 6)
+        env.reset()
+        env.trajectories = [[0.0, 5.0], [1.0, 6.0], [2.0, 7.0]]
+        viewer = WebGLViewer(env, port=9999)
+        data = viewer._make_frame_data()
+        assert len(data['paths']) == 1
+        assert len(data['paths'][0]) == 3
+
+
+# ─── Head sampling ───
+
+class TestHeadSampling:
+    """Bilinear head sampling is a property of interpolation, not of the code.
+
+    Sampling exactly on a node must return that node, and sampling a cell
+    centre must return the mean of its four corners. The old implementation
+    averaged already-weighted corners by their count, which scaled every
+    sample by ~1/4 (a well at head 57.2 reported 14.3).
+    """
+
+    @staticmethod
+    def _node_xy(nrow, ncol, extent, i, j):
+        """Plan coordinates of grid node (i, j) under the viewer's mapping."""
+        dx = extent[0] / ncol
+        dy = extent[1] / nrow
+        return j * dx, (nrow - 1 - i) * dy
+
+    def test_sample_at_node_equals_node_value(self):
+        env = _SyntheticEnv(10, 10)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        nrow, ncol = viewer._grid_dims()
+        extent = viewer._extent()
+        for i, j in ((0, 0), (3, 4), (9, 9), (5, 0)):
+            x, y = self._node_xy(nrow, ncol, extent, i, j)
+            got = viewer._sample_head(x, y, heads)
+            assert got is not None
+            assert abs(got - float(heads[i, j])) < 1e-6
+
+    def test_sample_at_cell_centre_is_corner_mean(self):
+        env = _SyntheticEnv(10, 10)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        nrow, ncol = viewer._grid_dims()
+        extent = viewer._extent()
+        dx = extent[0] / ncol
+        dy = extent[1] / nrow
+        for i, j in ((0, 0), (2, 5), (8, 7)):
+            # centre of the cell spanning nodes (i..i+1, j..j+1)
+            x0, y0 = self._node_xy(nrow, ncol, extent, i, j)
+            x = x0 + dx / 2.0
+            y = y0 - dy / 2.0
+            expected = float(np.mean([heads[i, j], heads[i, j + 1],
+                                      heads[i + 1, j], heads[i + 1, j + 1]]))
+            got = viewer._sample_head(x, y, heads)
+            assert got is not None
+            assert abs(got - expected) < 1e-6
+
+    def test_sample_stays_inside_field_range(self):
+        """Regression: samples must never fall below the field minimum."""
+        env = _SyntheticEnv(12, 12)
+        env.reset()
+        env.step(0)
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        lo = float(np.nanmin(heads))
+        hi = float(np.nanmax(heads))
+        ex, ey = viewer._extent()
+        for fx in (0.0, 0.31, 0.6, 0.97):
+            for fy in (0.0, 0.44, 0.5, 0.83):
+                got = viewer._sample_head(fx * ex, fy * ey, heads)
+                assert got is not None
+                assert lo - 1e-6 <= got <= hi + 1e-6
+
+
 # ─── State & stepping ───
 
 class TestViewerState:
