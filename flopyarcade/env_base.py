@@ -1792,6 +1792,7 @@ class EnvBaseMixin:
             'OBSPREP': self.OBSPREP,
             'initWithSolution': initWithSolution,
             'surrogate': self.surrogate,
+            'solver_backend': self.solver_backend,
         }
         self.__init__(env_config=env_config, surrogate=self.surrogate)
         close()
