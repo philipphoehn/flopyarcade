@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.6] - 2026-12-20 - surrogate-advection-porosity
+
+### Fixed
+- **Surrogate particle travel was n_e=1x too slow.** `direct_solver._direct_advect_particle`
+  and `numba_solver._advect_particle` advected with the bare Darcy flux q = -K*grad(h)
+  (specific discharge), while MODPATH advects the seepage (pore) velocity v = q / n_e
+  with `prsity=0.2`. Both solvers now use the seepage velocity, so surrogate particle
+  travel matches MODPATH per step. Ruled out as causes by measurement: time step (dt is
+  1.0 in both paths; forcing dt=perlen=2.0 degraded alignment) and the well singularity.
+- **CHD boundary gradient term.** The advection stencil clamped boundary cells to the
+  nearest interior head, which zeroed the boundary-parallel gradient for particles sitting
+  on a CHD boundary. The stencil now uses the true CHD head.
+
+### Verification
+- 1s-d seed 42: surrogate steps 33 -> 13-14 (MODFLOW 23), travel ratio 0.742 -> 0.787,
+  trajectory RMSE (index-matched) 18.77 -> 9.88.
+- 3s-d seed 42: surrogate 57 steps vs MODFLOW 57 (travel ratio 1.0031).
+- 4s-d seed 42: surrogate 36 steps vs MODFLOW 33 (travel ratio 1.0212).
+- Surrogate tests: 25 passed. Surrogate + regression suite: 165 passed.
+  `test_solver_parity.py` failure set is unchanged from the pristine tree (pre-existing).
+
 ## [Unreleased] — solver-dispatch + cli + ci-deps
 
 ### Added
