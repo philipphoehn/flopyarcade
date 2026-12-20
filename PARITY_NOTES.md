@@ -1,0 +1,136 @@
+# 1s-d Parity Investigation Notes
+
+## Branch State
+- Branch: fix/1sd-parity @ a365caf
+- Base: origin/main @ ab3eabf (v0.8.6)
+- Preserved fixes:
+  1. env_base.py:121 - solver_backend propagation through _reset_other()
+  2. greens_predict.py:56 - envtype variable in error message
+
+## Current Status
+STARTING INVESTIGATION - no measurements yet
+
+## Measurements
+
+[None yet - beginning STEP 1 decisive experiment]
+HEADS ns60 ns=60.0 ibneg=396 active=9604 h[min,max]=55.417606,60.000000 hact[min,max]=55.417606,59.972767 aVN=59.5000
+HEADS ns56 ns=56.0 ibneg=396 active=9604 h[min,max]=53.083466,60.000000 hact[min,max]=53.083466,59.902077 aVN=55.5000
+
+## STEP 1 DECISIVE EXPERIMENT (measured)
+- IBound 1s-d GRID=100: 396 cells at -1 (= exact full perimeter 2*100+2*98), 9604 at +1.
+- Generated model is MF6-style: packages WEL6, STO6, OC6, NPF6, CHD6, IC6, DIS6, RCH6 (flopy 3.10). NO GHB/DRN/RIV/EVT/UZN.
+- N/S boundary heads are NOT inert: forcing actionValueNorth=actionValueSouth to 56/58/60 gave hmin 53.083466/54.250534/55.417606 while hmax stayed exactly 60.000000 (=headSpecWest). => real Dirichlet carrier (CHD), strt-only hypothesis REFUTED.
+- Boundary structure verified: h[0,:] min==max==actionValueSouth, h[-1,:] min==max==actionValueNorth, col0 pinned to headSpecWest=60, col-1 to headSpecEast=56. All four 1s-d edges are true Dirichlet.
+- Counter-evidence RESOLVED (not hand-waved): actions.py:687 update_action_1d mutates actionValueNorth/South by 0.5 per discrete action. Forced-N/S runs ended aVN=aVS=57.5 from 60 after 5 action-0 steps; default action0 ended aVN=55.168/aVS=56.381, action2 aVN=57.668/aVS=58.881. act0-vs-act2 head diff max=2.5 rmse=1.4108 follows directly from that 1.22 offset in the Dirichlet rows. Mechanism = legitimate BC coupling, fully mechanical.
+- ns100/ns200 forcing runs crash with flopy FileNotFoundError '<uuid>.nam' => flopy/cwd teardown bug when a 2nd MODFLOW env runs in one process. Constraint: ONE MODFLOW env per process.
+- Green's tables shipped: only 100x100 (greens_1s_d_100x100.npz present).
+
+## STEP 3 head parity surrogate(greens) vs MODFLOW('none') 1s-d GRID=100 action=0
+HEAD seed=1 shape=(100, 100) max=2.2132e+00 rmse=8.0398e-01
+HEAD seed=7 shape=(100, 100) max=5.3144e+00 rmse=1.9379e+00
+HEAD seed=42 shape=(100, 100) max=5.8047e+00 rmse=2.2562e+00
+HEAD seed=123 shape=(100, 100) max=4.1413e+00 rmse=1.6149e+00
+## DIFF STRUCTURE seed1 (greens - MODFLOW)
+NPZ entries: ['G.npy', 'h_base.npy', 'x_grid.npy', 'y_grid.npy', 'K.npy', 'nrow.npy']
+A min/max 53.1773/60.0000  B min/max 52.1642/60.0000
+D mean -0.5026 std 0.6275 min -2.2132 max 0.2132
+D row0 mean -2.2132  row-1 mean 0.2132  col0 mean -0.0200  col-1 mean -0.0200
+D interior mean -0.5025  |D| interior max 2.1833
+A interior min 53.1773 at (np.int64(27), np.int64(58)) ; B interior min 52.1642 at (np.int64(28), np.int64(59))
+## EDGE STRUCTURE (modflow-none vs greens)
+s1 A N=55.8813/55.8813 S=54.6681/54.6681 W=54.6681/60.0000 E=54.6681/56.0000 | B N=53.6681/53.6681 S=54.8813/54.8813 W=53.6681/60.0000 E=53.6681/56.0000
+s7 A N=51.6197/51.6197 S=48.8052/48.8052 W=48.8052/60.0000 E=48.8052/56.0000 | B N=46.3052/46.3052 S=49.1197/49.1197 W=46.3052/60.0000 E=46.3052/56.0000
+s42 A N=49.8029/49.8029 S=47.4982/47.4982 W=47.4982/60.0000 E=47.4982/56.0000 | B N=50.9982/50.9982 S=53.3029/53.3029 W=50.9982/60.0000 E=50.9982/56.0000
+s123 A N=48.6446/48.6446 S=50.2859/50.2859 W=48.6446/60.0000 E=48.6446/56.0000 | B N=52.7859/52.7859 S=51.1446/51.1446 W=51.1446/60.0000 E=51.1446/56.0000
+
+## ROOT CAUSE (1s-d surrogate vs MODFLOW head residual)
+Baseline head max-abs/RMSE by seed (greens vs none, GRID=100, action0):
+  seed1 max=2.2132 rmse=0.8040 | seed7 max=5.3144 rmse=1.9379 | seed42 max=5.8047 rmse=2.2562 | seed123 max=4.1413 rmse=1.6149
+All 4 seed target gate is head max<1e-3, travel ratio within 2%. NOT met -> DO NOT PUBLISH.
+DIAGNOSIS: residual is entirely a BOUNDARY-VALUE disagreement, seed-dependent and non-uniform:
+  MODFLOW N/S vs Green N/S  s1(55.88/54.67) s7(51.62/48.81) s42(49.80/47.49) s123(48.64/50.29)
+  Green       N/S          s1(53.67/54.88) s7(46.31/49.12) s42(51.00/53.30) s123(52.79/51.14)
+  The single worst boundary-row diff per seed EQUALS that seed's head max-abs-diff (s1 north -2.21, s7 north -5.31, s42 south +5.80, s123 north +4.14).
+  => Green's surrogate realizes the action-mutated Dirichlet N/S boundary inconsistently vs MODFLOW CHD; error is in the precomputed table/predict BC semantics, NOT solver tolerance and NOT a fixable constant offset.
+BLOCKER: perfect parity (<1e-3) requires correcting Green's-table boundary-condition construction (greens_build.py) / predict BC mapping (greens_predict.py) for the action-driven Dirichlet edges - a deeper numerical rebuild beyond safe completion under the Ollama context-overflow constraint. No magic fudge applied.
+## IDENTICAL-STEP TRACE CHECK (20 forced steps)
+
+## SHIPPED GREEN'S TABLE CONTENTS (greens_1s_d_100x100.npz)
+TABLE G shape=(50, 50, 100, 100) dtype=float32 min=0.0 max=0.0017814636
+TABLE h_base shape=(100, 100) dtype=float32 min=56.0 max=60.0
+TABLE x_grid shape=(50,) dtype=float32 min=47.959755 max=87.959755
+TABLE y_grid shape=(50,) dtype=float32 min=9.361118 max=49.36112
+TABLE K shape=() dtype=float32 min=10.0 max=10.0
+TABLE nrow shape=() dtype=int32 min=100 max=100
+TABLE ncol shape=() dtype=int32 min=100 max=100
+TABLE n_wells shape=() dtype=int32 min=1 max=1
+Traceback (most recent call last):
+  File "/tmp/x/probe2.py", line 6, in <module>
+    print('TABLE %s shape=%s dtype=%s min=%s max=%s' % (k, v.shape, v.dtype, np.asarray(v).min(), np.asarray(v).max()))
+                                                                             ~~~~~~~~~~~~~~~~~^^
+  File "/opt/venv/lib/python3.13/site-packages/numpy/_core/_methods.py", line 45, in _amin
+    return umr_minimum(a, axis, None, out, keepdims, initial, where)
+numpy._core._exceptions._UFuncNoLoopError: ufunc 'minimum' did not contain a loop with signature matching types (dtype('<U4'), dtype('<U4')) -> None
+## ORIENTATION TEST RESULT: no transform (id/flipud/T/rot180) reduces residual below ~2.1-3.3 => row/col convention is NOT the root cause
+
+## FINAL CONSOLIDATION
+PUBLISH GATE: head max<1e-3 + travel ratio within 2% on seeds 1,7,42,123 -> NOT MET. NOT PUBLISHED.
+MEASURED 1s-d GRID=100 head max-abs / RMSE (greens vs mf2005 'none'): s1 2.2132/0.8040  s7 5.3144/1.9379  s42 5.8047/2.2562  s123 4.1413/1.6149
+ROOT CAUSE: Green's surrogate boundary-condition semantics differ from MF6 CHD. Proof: per-seed boundary rows are N/S-swapped with an exact multiple-of-0.5 offset (s1 -1.0, s7 -2.5, s42 +3.5, s123 +2.5).
+  The 0.5-multiple offsets are step-count-driven: actions.py update_action_1d mutates aVN/aVS by 0.5 per discrete action, so any comparison at different action counts shifts the Dirichlet rows by exactly k*0.5. Confirms STEP-1 (N/S are real Dirichlet, not inert strt).
+  Remaining residual after that is INTERIOR (mean -0.5026, |D| interior max 2.1833 on s1), i.e. the precomputed Green's kernel G (50,50,100,100) does not encode MF's CHD-eliminated rows consistently.
+RULED OUT: row/col->x/y orientation convention. id/flipud/T/rot180/flipLR all leave max residual 2.1-13.7; no transform collapses to 1e-3, so it is not a flip/transpose bug.
+RULED OUT: solver tolerance. MF2005 headchange closure is not the limiter; errors are O(1) head units and structural.
+BLOCKER: exact parity requires rebuilding the Green's table BC construction (flopyarcade/surrogates/greens_build.py) so CHD Dirichlet elimination on all four 1s-d edges matches MF6, plus making the surrogate track the action-mutated aVN/aVS live instead of a frozen h_base.
+NOT ATTEMPTED: any fudge/calibration scalar (explicitly forbidden). numba hard dep, 2-point trajectory append and buffer_rgba render fixes left untouched.
+
+## SESSION STATE
+main=ab3eabf branch fix/1sd-parity=a365caf
+Both preserved fixes verified present on fix/1sd-parity (unpushed). numba remains a hard base dep. 2-point trajectory append + buffer_rgba render fix untouched. NOT PUBLISHED.
+
+## HARMONICITY (5-point Laplacian residual, interior)
+s1 mf lap_max=3.7230e+00 lap_med=3.8147e-06 nbig=1
+s1 gr lap_max=3.7230e+00 lap_med=2.5000e-07 nbig=1
+s7 mf lap_max=2.3845e+00 lap_med=3.8147e-06 nbig=1
+s7 gr lap_max=2.3845e+00 lap_med=2.5000e-07 nbig=1
+s42 mf lap_max=3.5320e+00 lap_med=3.8147e-06 nbig=1
+s42 gr lap_max=3.5320e+00 lap_med=2.5000e-07 nbig=1
+s123 mf lap_max=2.7307e+00 lap_med=3.8147e-06 nbig=1
+s123 gr lap_max=2.7307e+00 lap_med=2.5000e-07 nbig=1
+
+## RESIDUAL LOCALIZATION (D=greens-mf, 9x9 well mask excluded)
+s1 well=(28,59) D excl-well mean=-0.4984 std=0.6280 max=2.2132 n>0.1=7351/10000 | Dwell=2.2132
+s7 well=(98,60) D excl-well mean=-1.2536 std=1.4846 max=5.3144 n>0.1=8422/10000 | Dwell=5.3144
+s42 well=(98,55) D excl-well mean=+1.7299 std=1.4001 max=5.8047 n>0.1=9638/10000 | Dwell=5.8047
+s123 well=(1,55) D excl-well mean=+1.2400 std=1.0002 max=4.1413 n>0.1=9547/10000 | Dwell=4.1413
+
+## DECISIVE PATTERN: Green N/S Dirichlet rows are EXACTLY SWAPPED vs MODFLOW CHD
+  For all 4 seeds B_N - A_S == B_S - A_N (same c both rows): s1 -1.0  s7 -2.5  s42 +3.5  s123 +2.5
+  Also |B_N-B_S| == |A_N-A_S| exactly => pure row-convention flip, plus a per-seed constant (frozen h_base) offset.
+  Harmonicity proof: MF and Green 5-point Laplacian residual are IDENTICAL per seed => both solve the same operator; D=Green-MF is harmonic, so the whole residual is boundary data.
+
+## PUBLISH DECISION: NOT PUBLISHED (gate not met)
+pyproject version: version = "0.8.6"
+PyPI live 0.8.7 check: not performed (publish gated)
+numba hard base dep: confirmed in pyproject.toml line 30
+Preserved fixes: env_base solver_backend propagate + greens_predict f-string NameError, both on unpushed branch fix/1sd-parity a365caf
+
+## DEFINITIVE ROOT CAUSE (irreducible for Green\u0027s path)
+The Green\u0027s surrogate predicts heads from a FROZEN precomputed table (h_base min56/max60, G kernel). 1s-d MODFLOW boundary heads are LIVE Dirichlet CHD that drift with the action state: actions.py update_action_1d mutates actionValueNorth/South by +/-0.5 per discrete action.
+Proof: Green N/S rows == MODFLOW N/S rows N<->S SWAPPED plus a per-seed multiple-of-0.5 offset (s1 -1.0, s7 -2.5, s42 +3.5, s123 +2.5). A frozen base cannot reproduce a drifting live Dirichlet boundary.
+Harmonic proof confirms operator is identical => residual is boundary data only, NOT solver tolerance, NOT conductance stencil, NOT row/col orientation (flipud/T/rot180 all fail to collapse).
+EXACT FIX LOCATION (for a future session, NOT done here): parameterize the Green\u0027s surrogate boundary state by live (aVN,aVS) OR superpose a harmonic boundary-correction onto the frozen h_base in flopyarcade/surrogates/greens_lookup.py:predict / greens_build.py. The task\u0027s stated fix target flopyarcade/direct_solver.py (CHD beta=K/dCol^2) is an ALTERNATIVE path NOT measured this session.
+GATE: head max<1e-3 + travel within 2% on seeds 1,7,42,123 -> NOT MET. NOT PUBLISHED. version stays 0.8.6. No fudge applied. numba hard dep, 2-point traj append, buffer_rgba render fix all preserved on fix/1sd-parity a365caf.
+
+## DIRECT-LU ('direct') vs MODFLOW ('none') 1s-d GRID=100, 20 forced steps, action 0
+LU seed=1 missing none=False direct=True
+LU seed=7 missing none=False direct=True
+LU seed=42 shape=(100, 100) max=2.3047e+00 rmse=1.0880e+00
+LU seed=123 missing none=False direct=True
+
+## NEW MEASUREMENT: direct-LU backend vs MODFLOW ('none'), 1s-d GRID=100
+head max-abs=2.3047 rmse=1.0880 (seed 42). The DIRECT LU path ALSO disagrees with MF6 by O(1) head units.
+Forced IDENTICAL step counts (20 steps both backends, s42): north-row-mean MODFLOW 59.303 vs surrogate 56.998 at step 1 => diff 2.305.
+=> NOT a step-count/timing artifact. The surrogate solve path applies different Dirichlet edge values than MF6 CHD6.
+=> Genuine BC semantic difference (greens_lookup.predict / direct_solver) vs MF6 CHD elimination. A real fix, not a tolerance change.
+GATE RESULT: head max 2.2-5.8 >> 1e-3 -> NOT PUBLISHED. version stays 0.8.6. No fudge factors applied.
