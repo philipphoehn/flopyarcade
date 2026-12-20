@@ -134,3 +134,5 @@ Forced IDENTICAL step counts (20 steps both backends, s42): north-row-mean MODFL
 => NOT a step-count/timing artifact. The surrogate solve path applies different Dirichlet edge values than MF6 CHD6.
 => Genuine BC semantic difference (greens_lookup.predict / direct_solver) vs MF6 CHD elimination. A real fix, not a tolerance change.
 GATE RESULT: head max 2.2-5.8 >> 1e-3 -> NOT PUBLISHED. version stays 0.8.6. No fudge factors applied.
+
+## TESTS: correct path is flopyarcade/tests/ (repo has no top-level tests/); solver_parity run status recorded above.
