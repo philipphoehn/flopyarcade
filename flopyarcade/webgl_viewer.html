@@ -71,6 +71,9 @@
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 
 // ─── Scene setup ───
 const canvas = document.getElementById('canvas');
@@ -98,6 +101,17 @@ controls.maxPolarAngle = Math.PI / 2 - 0.05;
 let ox = 0;      // world-x offset applied to every planar x
 let oy = 0;      // world-z offset applied to every planar y
 let cellSize = 1.0;
+// Grid frame of the head array, refreshed each frame by updateSurface().
+let sMinX = 0, sMinY = 0, sDX = 1, sDY = 1, sNROW = 1;
+// Planar -> world helpers that use the surface's own mapping verbatim.
+// Surface writes cell (i, j) to world (x = j*dx + ox, z = (nrow-1-i)*dy + oy), and the
+// head array's first index tracks planar y from the south (row 0 = minY), so an overlay
+// at planar (x, y) must map to row i = (y-minY)/dy and column j = (x-minX)/dx first.
+// Composing that with the surface mapping mirrors the planar-y axis exactly as the
+// surface does; without it the well/zone/trajectory sat on the opposite axis from the
+// pumping depression (empirically: detrended head residual minimum tracks row = y).
+function worldXOf(x) { return x - sMinX + ox; }
+function worldZOf(y) { return (sNROW - 1 - (y - sMinY) / sDY) * sDY + oy; }
 let fitted = false;
 
 function fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag) {
@@ -146,13 +160,35 @@ scene.add(beads);
 
 // Larger emissive marker at each path's current position
 const tipGeo = new THREE.SphereGeometry(1, 18, 12);
-const tipMat = new THREE.MeshPhongMaterial({ color: 0xff00cc, emissive: 0xff00cc, emissiveIntensity: 0.9 });
+const TRAJ_RED = 0xff0000; // same red the 2D render uses (render.py: colors[:, 0] = 1.0)
+const tipMat = new THREE.MeshPhongMaterial({ color: TRAJ_RED, emissive: TRAJ_RED, emissiveIntensity: 0.9 });
 const tipMarkers = [];
 for (let i = 0; i < MAX_PATHS; i++) {
   const m = new THREE.Mesh(tipGeo, tipMat);
   m.visible = false;
   scene.add(m);
   tipMarkers.push(m);
+}
+
+// ─── Connected trajectory lines: fat red Line2 per path ───
+// Beads alone leave visible gaps between stops; the 2D render draws a continuous
+// red polyline, so each path also gets a screen-space fat line (linewidth in px).
+const trajLines = [];
+const trajLineMats = [];
+for (let i = 0; i < MAX_PATHS; i++) {
+  const mat = new LineMaterial({ color: TRAJ_RED, linewidth: 3.5, worldUnits: false });
+  mat.resolution.set(window.innerWidth, window.innerHeight);
+  const line = new Line2(new LineGeometry(), mat);
+  line.frustumCulled = false;
+  line.visible = false;
+  line.userData.n = 0;
+  scene.add(line);
+  trajLines.push(line);
+  trajLineMats.push(mat);
+}
+function updateTrajLineResolution() {
+  const size = renderer.getSize(new THREE.Vector2());
+  for (const mat of trajLineMats) mat.resolution.set(Math.max(size.x, 1), Math.max(size.y, 1));
 }
 
 // Scratch objects reused every frame (no per-frame allocation)
@@ -219,7 +255,9 @@ function headY(h, zBot, zExag) {
 }
 
 // Distinct hues so overlapping particle trails stay separable
-const TRAIL_HUES = [0.83, 0.52, 0.11, 0.45, 0.95, 0.66, 0.02, 0.3];
+// Every path uses the 2D render's trajectory red; depth along the path is encoded as
+// lightness, not hue, so the 3D trail matches render.py instead of showing magenta.
+const TRAIL_HUES = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
 function isNum(v) {
   return typeof v === 'number' && isFinite(v);
@@ -282,6 +320,7 @@ function updateSurface(data) {
   ox = (minX || 0) - extentX / 2;
   oy = (minY || 0) - extentY / 2;
   cellSize = data.cellSize || (dx + dy) / 2;
+  sMinX = minX || 0; sMinY = minY || 0; sDX = dx; sDY = dy; sNROW = nrow;
   if (!fitted) fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag);
   const posAttr = surfaceGeo.attributes.position;
   const colAttr = surfaceGeo.attributes.color;
@@ -336,7 +375,7 @@ function updateSurface(data) {
       const last = (path && path.length) ? path[path.length - 1] : null;
       if (last && last.length >= 2) {
         const lh = isNum(last[2]) ? last[2] : headMin;
-        marker.position.set(last[0] + ox, headY(lh, zBot, zExag) + tipR, last[1] + oy);
+        marker.position.set(worldXOf(last[0]), headY(lh, zBot, zExag) + tipR, worldZOf(last[1]));
         marker.scale.set(tipR, tipR, tipR);
         marker.material.color.setHSL(hue, 0.9, 0.62);
         marker.visible = true;
@@ -346,13 +385,31 @@ function updateSurface(data) {
     }
 
     if (!path || !path.length) continue;
+    // Continuous red line through every stop; rebuilt only when the count changes.
+    const line = trajLines[p];
+    if (line) {
+      const pts = path.filter((pt) => pt && pt.length >= 2);
+      if (pts.length !== line.userData.n) {
+        const buf = new Float32Array(pts.length * 3);
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
+          const h = isNum(pt[2]) ? pt[2] : headMin;
+          buf[i * 3] = worldXOf(pt[0]);
+          buf[i * 3 + 1] = headY(h, zBot, zExag) + beadR * 1.2;
+          buf[i * 3 + 2] = worldZOf(pt[1]);
+        }
+        line.geometry.setPositions(buf);
+        line.userData.n = pts.length;
+      }
+      line.visible = pts.length >= 2;
+    }
     for (let i = 0; i < path.length; i++) {
       if (drawn >= MAX_BEADS) break;
       const pt = path[i];
       if (!pt || pt.length < 2) continue;
       const h = isNum(pt[2]) ? pt[2] : headMin;
       // Beads sit just above the head surface, never inside it
-      _pos.set(pt[0] + ox, headY(h, zBot, zExag) + beadR * 1.2, pt[1] + oy);
+      _pos.set(worldXOf(pt[0]), headY(h, zBot, zExag) + beadR * 1.2, worldZOf(pt[1]));
       _scl.set(beadR, beadR, beadR);
       _m4.compose(_pos, _q, _scl);
       beads.setMatrixAt(drawn, _m4);
@@ -364,6 +421,7 @@ function updateSurface(data) {
   }
   for (let p = rawPaths.length; p < MAX_PATHS; p++) {
     if (tipMarkers[p]) tipMarkers[p].visible = false;
+    if (trajLines[p]) { trajLines[p].visible = false; trajLines[p].userData.n = 0; }
   }
   beads.count = drawn;
   beads.visible = drawn > 0;
@@ -384,7 +442,7 @@ function updateSurface(data) {
     const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
     const height = Math.max(cellSize * 4.0, wxpp * 8.0);
     // Stand the cylinder on the head surface: centre = surface + height/2
-    m.position.set(w.x + ox, headY(h, zBot, zExag) + height / 2, w.y + oy);
+    m.position.set(worldXOf(w.x), headY(h, zBot, zExag) + height / 2, worldZOf(w.y));
     m.scale.set(r, height, r);
     // 2D render.py convention: Q>0 injection (blue), Q<0 pumping (red), Q=0 gray
     const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
@@ -410,7 +468,7 @@ function updateSurface(data) {
       if (old) old.dispose();
     }
     const h = isNum(c.h) ? c.h : headMax;
-    ring.position.set(c.cx + ox, headY(h, zBot, zExag) + tube * 1.5, c.cy + oy);
+    ring.position.set(worldXOf(c.cx), headY(h, zBot, zExag) + tube * 1.5, worldZOf(c.cy));
     ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
     ring.visible = true;
   }
@@ -538,6 +596,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  updateTrajLineResolution();
 });
 </script>
 </body>
