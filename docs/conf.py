@@ -43,16 +43,14 @@ myst_enable_extensions = ["colon_fence", "deflist"]
 
 html_theme_options = {
     "description": "Groundwater flow reinforcement-learning environments built on MODFLOW and Gymnasium",
-    "sticky_navigation": True,
 }
 
 autodoc_typehints = "description"
-apoleon_google_docstring = True
+napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 
 autodoc_default_options = {
     "members": True,
-    "undoc-members": True,
     "show-inheritance": True,
     "inherited-members": True,
 }
@@ -73,3 +71,10 @@ autodoc_mock_imports = [
 ]
 
 exclude_patterns = ["_build", "__pycache__"]
+
+
+# Hosts that reject bot requests (403) even though the pages resolve in a browser.
+linkcheck_ignore = [
+    r'https://stackoverflow\.com/.*',
+    r'https://software\.intel\.com/.*',
+]

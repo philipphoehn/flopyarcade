@@ -100,7 +100,6 @@ Capture Zone
 
 .. automodule:: flopyarcade.capture_zone
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Constrained MDP
@@ -108,7 +107,6 @@ Constrained MDP
 
 .. automodule:: flopyarcade.constrained_mdp
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Reward Decomposition
@@ -148,7 +146,6 @@ GNN Mesh
 
 .. automodule:: flopyarcade.gnn_mesh
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Reactive Transport
@@ -164,7 +161,6 @@ Multi-Particle
 
 .. automodule:: flopyarcade.multi_particle
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Novelty Search
@@ -172,7 +168,6 @@ Novelty Search
 
 .. automodule:: flopyarcade.novelty_fix
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Plume Tracking
@@ -508,13 +503,112 @@ Surrogate Test
 
 .. automodule:: flopyarcade.surrogate_test
    :members:
-   :undoc-members:
    :show-inheritance:
 
 Test Dataset
 ------------
 
 .. automodule:: flopyarcade.test_dataset
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Benchmark and Statistics
+------------------------
+
+.. automodule:: flopyarcade.benchmark
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.bootstrap_ci
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.paired_test
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.update_benchmarks
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.ensemble_plot
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.transfer_heatmap
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Play and Interaction
+--------------------
+
+.. automodule:: flopyarcade.play
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.play_againstai
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.play_split
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Alternative Solvers and Runners
+-------------------------------
+
+.. automodule:: flopyarcade.mf6_mp7_runner
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.mf6_prt_runner
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.surrogates.greens_build
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.surrogate_boost
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Hyperparameter Search and Export
+--------------------------------
+
+.. automodule:: flopyarcade.optuna_hp_search
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.surrogate_bayes_opt
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: flopyarcade.onnx_bench
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+Configuration
+-------------
+
+.. automodule:: flopyarcade.env_config
    :members:
    :undoc-members:
    :show-inheritance:

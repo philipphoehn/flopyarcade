@@ -293,7 +293,7 @@ Environment variables: `PYTHONWARNINGS=ignore::ResourceWarning` recommended for 
 | `4s-c` / `4r-c` | Continuous | 4 | Multi-well control | – | – |
 | `5s-c` / `5s-c-cost` / `5r-c` | Continuous | 5 | Cost-constrained | – | – |
 | `6s-c` / `6r-c` | Continuous | 6 | Multi-objective | – | – |
-| `0s-d` | Discrete (BMI) | – | Experimental (MODFLOW 6 BMI) | – | – |
+| `0s-c` | Continuous | 0 | Experimental (no pumping wells) | – | – |
 
 **The objective in all transport environments:** Safely transport a virtual particle from the western to the eastern boundary following advection. Protect wells from capture. Keep the particle out of head-boundary cells (north/south). Highest score = shortest route or closest to it.
 
@@ -324,7 +324,7 @@ Environment variables: `PYTHONWARNINGS=ignore::ResourceWarning` recommended for 
 |------|------|------|
 | ![5s-c-cost](flopyarcade/examples/environments/5s-c-cost.gif) | ![5r-c](flopyarcade/examples/environments/5r-c.gif) | ![6s-c](flopyarcade/examples/environments/6s-c.gif) |
 
-| 6r-c | 0s-d |
+| 6r-c | 0s-c |
 |------|------|
 | ![6r-c](flopyarcade/examples/environments/6r-c.gif) | (experimental) |
 

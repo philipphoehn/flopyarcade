@@ -1591,9 +1591,9 @@ class EnvBaseMixin:
 
         - **Windows**: 
             - Install a Fortran compiler, such as MinGW-w64:
-              http://mingw-w64.org/doku.php
+              https://www.mingw-w64.org/
             - Optionally, use Win-builds for additional libraries:
-              http://win-builds.org/doku.php/download_and_installation_from_windows
+              https://win-builds.org/
 
         - **Linux**:
             - Download MODFLOW 6 executables:
