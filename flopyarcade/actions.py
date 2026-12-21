@@ -988,6 +988,15 @@ class ActionsMixin:
         env = self.ENVTYPE
         method = self._ACTION_SINGLE.get(env)
         if method:
+            if isinstance(action, (int, float)) and not isinstance(action, bool):
+                # Continuous 'c' envtypes declare a Box((n,)) action space
+                # and their handlers index action[0..n-1]. Normalize the
+                # scalar form to the declared Box width here, at the single
+                # dispatch boundary (scalar 0 -> neutral no-op vector).
+                import gymnasium
+                sp = getattr(self, 'action_space', None)
+                if isinstance(sp, gymnasium.spaces.Box):
+                    action = np.full(sp.shape, float(action))
             getattr(self, method)(action)
         elif env in self._MULTI_C:
             self.update_action_multi_wells_c_position(action)

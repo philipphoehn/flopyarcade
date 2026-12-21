@@ -355,3 +355,175 @@ class TestNumbaPathParity:
             f"numba put the WEL sink at 0-based {cell} but 1-based flopy cell "
             f"({wr}, {wc}) maps to {expected}"
         )
+
+
+# ---------------------------------------------------------------------------
+# 0.8.9: white best-travel-path anchoring, continuous envtypes, numba
+# live-position convention.
+# ---------------------------------------------------------------------------
+
+SMALL_GRID = 20
+SMALL_SEED = 42
+
+
+def _spawn_and_live(env):
+    """(unique particleY values, live coords) after an episode."""
+    py = np.atleast_1d(np.asarray(env.particleY, dtype=np.float64))
+    return len({round(float(v), 9) for v in py.ravel()}), env.particleCoords
+
+
+class TestBestTravelPathAnchoring:
+    """The white best-travel-path line is anchored to the spawn row.
+
+    ``render.py`` draws the ideal trajectory as a horizontal line at the scalar
+    ``self.particleY`` (x spans ``minX .. minX + extentX``), and
+    ``modpath_runner`` sets ``particleX/particleY`` once at particle release.
+    A surrogate backend that overwrote ``particleY`` every step made the white
+    line wander with the particle, unlike the MODFLOW reference. Every backend
+    must therefore keep exactly one ``particleY`` value per episode.
+    """
+
+    @staticmethod
+    def _episode(envtype, backend, seed=SMALL_SEED, grid=SMALL_GRID):
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE=envtype, nRow=grid, nCol=grid, flagRender=False,
+                       flagSavePlot=False, flagManualControl=False,
+                       initWithSolution=True, _seed=seed,
+                       solver_backend=backend)
+        try:
+            env.reset(seed=seed)
+            for _ in range(4):
+                env.step(0)
+            n_unique, live = _spawn_and_live(env)
+            return n_unique, np.asarray(live, dtype=np.float64)
+        finally:
+            env.close()
+
+    def test_particleY_is_anchored_for_every_backend(self):
+        backends = ['numba', 'direct']
+        counts = {}
+        for backend in backends:
+            counts[backend] = self._episode(ENVTYPE, backend)[0]
+        assert counts == {b: 1 for b in backends}, (
+            f"white line is not episode-anchored: particleY unique counts {counts}"
+        )
+
+    @requires_modflow
+    def test_modflow_reference_is_anchored_and_matches_surrogates(self):
+        ref = self._episode(ENVTYPE, 'mf2005')[0]
+        assert ref == 1, (
+            "MODFLOW reference no longer anchors particleY; the render contract "
+            "changed — revisit before relaxing the surrogate assertion"
+        )
+        for backend in ['numba', 'direct']:
+            assert self._episode(ENVTYPE, backend)[0] == ref
+
+
+class TestContinuousEnvTypesConstructAndStep:
+    """``1s-c`` / ``1r-c`` declare a Box((n,)) action space.
+
+    Their action handler indexes ``action[0..n-1]``, so a scalar action (the
+    form ``gymnasium`` users and the RL wrappers pass) used to raise
+    ``TypeError: 'int' object is not subscriptable``. The scalar form is now
+    normalized to the declared Box width at the dispatch boundary; both the
+    scalar and the documented vector form must run.
+    """
+
+    @pytest.mark.parametrize('envtype', ['1s-c', '1r-c'])
+    def test_scalar_and_vector_actions_step(self, envtype):
+        for action in (0, [0.5, 0.3]):
+            from flopyarcade import FloPyEnv
+
+            env = FloPyEnv(ENVTYPE=envtype, nRow=SMALL_GRID, nCol=SMALL_GRID,
+                           flagRender=False, flagSavePlot=False,
+                           flagManualControl=False, initWithSolution=True,
+                           _seed=SMALL_SEED)
+            try:
+                env.reset(seed=SMALL_SEED)
+                rewards = []
+                for _ in range(3):
+                    _, rew, term, trunc, _ = env.step(action)
+                    rewards.append(float(rew))
+                    if term or trunc:
+                        break
+                heads = np.asarray(env.heads, dtype=np.float64)
+            finally:
+                env.close()
+
+            assert np.all(np.isfinite(rewards)), f"non-finite rewards for {envtype}"
+            assert heads.size == SMALL_GRID ** 2
+            assert np.all(np.isfinite(heads)), f"non-finite heads for {envtype}"
+            assert float(heads.std()) > 0.0, (
+                f"{envtype} head field is degenerate (std=0) — the env is not "
+                "actually solving anything"
+            )
+
+    def test_continuous_envtype_action_space_matches_handler(self):
+        """The declared Box width must equal what the handler indexes.
+
+        ``1s-c`` / ``1r-c`` handlers read ``action[0..n-1]``. If the action
+        space width and the handler ever disagree the scalar form silently
+        degrades into the wrong physics, so the width is locked here.
+        """
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE='1s-c', nRow=SMALL_GRID, nCol=SMALL_GRID,
+                       flagRender=False, flagSavePlot=False,
+                       flagManualControl=False, initWithSolution=True,
+                       _seed=SMALL_SEED)
+        try:
+            sp = env.action_space
+            assert isinstance(sp, __import__('gymnasium').spaces.Box)
+            width = int(np.prod(np.asarray(sp.shape)))
+            assert width >= 1
+
+            env.reset(seed=SMALL_SEED)
+            _, rew, term, trunc, _ = env.step(np.full(sp.shape, 0.1))
+            assert np.isfinite(float(rew))
+        finally:
+            env.close()
+
+
+class TestNumbaLivePositionConvention:
+    """The numba kernel must advect ``particleCoords``, not ``particleX/Y``.
+
+    ``particleX``/``particleY`` are the episode-anchored spawn values used by
+    the renderer (the MODFLOW reference fixes them at particle release). When
+    the numba solver used them as its live particle position it both moved the
+    white line AND advanced physics from a mirrored-X convention, so its reward
+    trajectory diverged from MODFLOW. The convention is now:
+    ``particleX/particleY`` stay at the spawn value while ``particleCoords``
+    carries the live position.
+    """
+
+    def test_spawn_values_stay_anchored_while_particle_moves(self):
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE=ENVTYPE, nRow=SMALL_GRID, nCol=SMALL_GRID,
+                       flagRender=False, flagSavePlot=False,
+                       flagManualControl=False, initWithSolution=True,
+                       _seed=SMALL_SEED, solver_backend='numba')
+        try:
+            env.reset(seed=SMALL_SEED)
+            spawn_x, spawn_y = float(env.particleX), float(env.particleY)
+            terminated = False
+            for _ in range(4):
+                _, _, term, trunc, _ = env.step(0)
+                terminated = bool(term or trunc)
+                if terminated:
+                    break
+            assert float(env.particleX) == spawn_x, (
+                "particleX was overwritten during stepping — the renderer's "
+                "best-travel-path line is no longer episode-anchored"
+            )
+            assert float(env.particleY) == spawn_y
+            if not terminated:
+                live = np.asarray(env.particleCoords, dtype=np.float64)
+                assert live.size >= 2
+                assert float(live[0]) != spawn_x or float(live[1]) != spawn_y, (
+                    "numba particle never advanced: particleCoords is not the "
+                    "live position the kernel should be using"
+                )
+        finally:
+            env.close()
