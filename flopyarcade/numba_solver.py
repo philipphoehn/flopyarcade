@@ -351,8 +351,8 @@ class NumbaSolverMixin:
         # CHD values
         chd_w = self.headSpecWest
         chd_e = self.headSpecEast
-        chd_n = self.actionValueNorth
-        chd_s = self.actionValueSouth
+        chd_n = self.actionValueSouth
+        chd_s = self.actionValueNorth
 
         # Collect all wells (main + helpers) as numpy arrays for Numba
         well_rows = []
@@ -362,8 +362,8 @@ class NumbaSolverMixin:
         wr = self.wellCellRow
         wc = self.wellCellColumn
         if wr >= 1 and wr <= self.nRow - 2 and wc >= 1 and wc <= self.nCol - 2:
-            well_rows.append(wr - 1)
-            well_cols.append(wc - 1)
+            well_rows.append(wr - 2)
+            well_cols.append(wc - 2)
             well_rates.append(self.wellQ)
         # Helper wells
         if hasattr(self, 'helperWells') and self.helperWells:
@@ -374,8 +374,8 @@ class NumbaSolverMixin:
                 hq = self.helperWells.get(f'wellQ{i}')
                 if hr is not None and hc is not None and hq is not None:
                     if 1 <= hr <= self.nRow - 2 and 1 <= hc <= self.nCol - 2:
-                        well_rows.append(hr - 1)
-                        well_cols.append(hc - 1)
+                        well_rows.append(hr - 2)
+                        well_cols.append(hc - 2)
                         well_rates.append(hq)
         n_wells = len(well_rows)
         if n_wells > 0:

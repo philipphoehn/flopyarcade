@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.8] - 2026-12-21 - numba-convention-parity
+
+### Fixed
+- **CHD north/south array-row binding was inverted (numba solver).** `numba_solver.run_numba_solver`
+  imposed `chd_n = actionValueNorth` / `chd_s = actionValueSouth` — the opposite of MODFLOW's
+  array-row binding (row 0 = `actionValueSouth`, last row = `actionValueNorth`, see the `strt`
+  setup in `env_base.py`). Now bound by array row, matching `run_direct_solver` (0.8.7) and MODFLOW.
+- **WEL sink index off by one row AND column (numba solver).** `wellCellRow`/`wellCellColumn` are
+  flopy 1-BASED cells; the PCG kernel indexes the INTERIOR array where interior `i` maps to
+  full-grid row `i + 1`, so the interior index must be `wellCellRow - 2` (old code used
+  `wellCellRow - 1`, displacing the pumping well by one row and one column). Helper wells fixed
+  identically. Measured: numba-vs-direct max-abs-diff 107.08 (10x10) -> 1.2e-5; 100x100 -> 5.8e-5.
+
+### Measured (1s-d, seed 42, 1 step, action 0)
+- numba vs MODFLOW, 100x100: max-abs-diff 2.25e-4, rmse 1.0e-4; boundary rows agree to 3e-6
+- direct vs MODFLOW, 100x100: max 1.80e-4, rmse 9.8e-5 (unchanged from 0.8.7)
+- numba vs direct: 10x10 max 1.2e-5, 100x100 max 5.8e-5
+- Fast tier: 7 failed / 2906 passed / 2 skipped / 182 deselected. Failures = documented
+  pre-existing set (5 test_solver_parity + 1 test_c12_sphinx_docs) plus 1 test_cov_envbase
+  failure verified identical on pristine ab3eabf. test_solvers_coverage: 0 failures.
+
+### Tests
+- `test_convention_golden.py`: +3 numba locks — head field numba-vs-direct < 1e-3,
+  numba-vs-MODFLOW < 1e-3, and the 1-based wellCellRow/Column -> 0-based WEL index mapping.
+
 ## [0.8.7] - 2026-12-21 - well-index-and-chd-binding-parity
 
 ### Fixed
