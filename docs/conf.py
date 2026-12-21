@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import sys
 
@@ -56,24 +57,31 @@ autodoc_default_options = {
 }
 
 autodoc_mock_imports = [
-    "IPython", "cupy", "flopy",
-    "flopy.mf6", "flopy.mf6.modflow", "flopy.mf6.modflow.mfgwfwel",
-    "flopy.mf6.utils", "flopy.mf6.utils.binarygrid_util", "flopy.modflow",
-    "flopy.modpath", "flopy.plot", "flopy.utils",
-    "flopy.utils.binaryfile", "flopyarcade_solvers", "h5py",
-    "mlflow", "modpath", "mpl_toolkits",
-    "onnx", "onnxruntime", "optuna",
-    "pandas", "pathos", "pathos.multiprocessing",
-    "plotly", "plotly.graph_objects", "pygifsicle",
-    "ray", "ray.rllib", "ray.rllib.agents",
-    "ray.rllib.agents.dqn", "ray.tune", "render3d",
-    "sklearn", "tensorflow", "tensorflow.compat",
-    "tensorflow.compat.v1", "tensorflow.keras", "tensorflow.keras.backend",
-    "tensorflow.keras.initializers", "tensorflow.keras.layers", "tensorflow.keras.models",
-    "tensorflow.keras.optimizers", "tensorflow.keras.random", "torch",
-    "torch.nn", "tqdm", "tune",
-    "xmipy", "yaml",
+    "flopy", "flopy.modflow", "flopy.mf6", "flopy.mf6.modflow",
+    "flopy.mf6.modflow.mfgwfwel", "flopy.mf6.utils",
+    "flopy.mf6.utils.binarygrid_util", "flopy.modpath", "flopy.plot",
+    "flopy.utils", "flopy.utils.binaryfile", "modpath",
+    "tensorflow", "tensorflow.keras", "tensorflow.keras.initializers",
+    "tensorflow.keras.layers", "tensorflow.keras.models",
+    "tensorflow.keras.optimizers", "tensorflow.keras.random",
+    "tensorflow.keras.backend", "tensorflow.compat", "tensorflow.compat.v1",
+    "ray", "ray.tune", "ray.rllib", "ray.rllib.agents", "ray.rllib.agents.dqn",
+    "tune", "torch", "torch.nn", "cupy", "onnx", "onnxruntime",
+    "plotly", "plotly.graph_objects", "h5py", "pathos", "pathos.multiprocessing",
+    "flopyarcade_solvers",
 ]
+
+
+# Optional third-party packages: mock only the ones that cannot be imported in
+# the current build environment, so local builds keep real signatures while
+# Read the Docs still renders every documented target.
+_OPTIONAL = ("IPython", "mlflow", "mpl_toolkits", "optuna", "pandas", "pygifsicle", "render3d", "sklearn", "tqdm", "xmipy", "yaml")
+for _name in _OPTIONAL:
+    try:
+        importlib.util.find_spec(_name)
+    except (ImportError, ValueError, AttributeError):
+        autodoc_mock_imports.append(_name)
+
 
 exclude_patterns = ["_build", "__pycache__"]
 
