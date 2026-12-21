@@ -178,3 +178,28 @@ NEW failure root cause (measured, NOT fixed here): flopyarcade/numba_solver.py:3
   Mirroring fix 2 there moved numba-vs-MODFLOW 1s-d rmse 1.0879 -> 0.0284 at 100x100,
   but 10x10 numba-vs-direct still differs by 106.6 (tolerance 0.5*98.9), so the numba
   path needs its own investigation; the change was reverted, not shipped unmeasured.
+
+## 0.8.8 (2026-12-21) — numba solver aligned to MODFLOW conventions
+
+### Defects found in flopyarcade/numba_solver.py
+1. **CHD N/S binding inverted** (`chd_n = actionValueNorth`): MODFLOW binds array row 0 to
+   `actionValueSouth` and the last row to `actionValueNorth`; the numba kernel imposed the
+   opposite pair. Fixed to bind by array row, identical to `run_direct_solver` (0.8.7).
+2. **WEL sink index off by one row AND column.** `wellCellRow`/`wellCellColumn` are 1-based
+   flopy cells; the PCG kernel indexes the INTERIOR array (interior `i` = full-grid row `i+1`),
+   so the interior index must be `wellCellRow - 2`. Old code used `wellCellRow - 1`, placing
+   the sink one cell further in both directions. Helper wells fixed identically.
+
+### Measured (1s-d, seed 42, 1 step, action 0, max-abs-diff)
+- numba vs direct: 107.081 (10x10, pre-fix) -> 1.2e-5 (10x10, post-fix); 100x100 -> 5.8e-5
+- numba vs MODFLOW (100x100): 2.25e-4 max, 1.0e-4 rmse; boundary rows 3e-6
+- direct vs MODFLOW (100x100): 1.80e-4 max, 9.8e-5 rmse (unchanged from 0.8.7)
+- 10x10 both solvers differ from MODFLOW by an identical 154.86 (MODFLOW small-grid solution
+  shows no well drawdown while both in-process solvers resolve it) — pre-existing MODFLOW
+  discretization artifact, not a convention mismatch; numba==direct to 1.2e-5.
+
+### Fast tier after fix
+7 failed / 2906 passed / 2 skipped / 182 deselected. Failures: 5 test_solver_parity +
+1 test_c12_sphinx_docs (documented pre-existing) + 1 test_cov_envbase::test_fig_to_array
+(verified failing identically on pristine ab3eabf). test_solvers_coverage: 0 failures
+(test_10x10_agreement now passes).

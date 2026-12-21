@@ -257,3 +257,101 @@ class TestHeadFieldParity:
         # The two edge rows must not be interchangeable: swapping them is the
         # exact bug patch 2 fixed.
         assert mf_row0 != pytest.approx(mf_rowlast, abs=1e-6)
+
+
+def _numba_available():
+    try:
+        import numba  # noqa: F401
+    except Exception:
+        return False
+    return True
+
+
+requires_numba = pytest.mark.skipif(
+    not _numba_available(),
+    reason="numba not installed"
+)
+
+
+class TestNumbaPathParity:
+    """``numba_solver`` must obey the SAME conventions as ``direct_solver``.
+
+    Two defects lived in ``flopyarcade/numba_solver.py`` before 0.8.8:
+
+    1. **CHD N/S binding was inverted.** MODFLOW binds ``actionValueSouth`` to
+       array row 0 and ``actionValueNorth`` to the last row, so the numba kernel
+       must bind by array row like ``run_direct_solver`` does.
+    2. **WEL sink index was off by one row AND column.** ``wellCellRow`` /
+       ``wellCellColumn`` are 1-based flopy cells, and the PCG kernel indexes the
+       INTERIOR array where interior ``i`` maps to full-grid row ``i + 1``, so the
+       interior index must be ``wellCellRow - 2``. The old code put the sink one
+       cell further in both directions (measured: 107.08 head error on 10x10).
+    """
+
+    def _field(self, backend, grid=GRID):
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE=ENVTYPE, nRow=grid, nCol=grid, flagRender=False,
+                       flagSavePlot=False, flagManualControl=False,
+                       initWithSolution=True, _seed=SEED,
+                       solver_backend=backend)
+        env.step(0)
+        try:
+            return _head_field(env)
+        finally:
+            env.close()
+
+    @requires_numba
+    def test_numba_head_field_matches_direct(self):
+        """1s-d head field: numba vs direct solver, max-abs-diff < 1e-3."""
+        h_nb = self._field('numba')
+        h_ds = self._field('direct')
+
+        assert h_nb.shape == (GRID, GRID)
+        max_diff = float(np.abs(h_nb - h_ds).max())
+        assert max_diff < 1e-3, (
+            f"numba head field diverged from direct: max-abs-diff={max_diff:.6e} "
+            f"(well index or CHD N/S convention regressed in numba_solver?)"
+        )
+
+    @requires_numba
+    @requires_modflow
+    def test_numba_head_field_matches_modflow(self):
+        """1s-d head field: numba vs real MODFLOW, max-abs-diff < 1e-3."""
+        h_nb = self._field('numba')
+        h_mf = self._field('mf2005')
+
+        max_diff = float(np.abs(h_nb - h_mf).max())
+        assert max_diff < 1e-3, (
+            f"numba vs MODFLOW diverged: max-abs-diff={max_diff:.6e} >= 1e-3"
+        )
+
+    @requires_numba
+    def test_numba_well_cell_is_1_based_mapping(self):
+        """numba must place the WEL sink at 0-based (wellCellRow-1, wellCellColumn-1).
+
+        The pumping well is the single-cell singularity of the solved field, so its
+        location is recovered from the heads and compared with the 1-based flopy
+        cell attributes. An off-by-one shows up as a whole-grid shift.
+        """
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE=ENVTYPE, nRow=GRID, nCol=GRID, flagRender=False,
+                       flagSavePlot=False, flagManualControl=False,
+                       initWithSolution=True, _seed=SEED,
+                       solver_backend='numba')
+        env.step(0)
+        try:
+            h = _head_field(env)
+            wr = int(env.wellCellRow)
+            wc = int(env.wellCellColumn)
+        finally:
+            env.close()
+
+        assert h.shape == (GRID, GRID)
+        cell = tuple(int(c) for c in np.unravel_index(int(np.argmin(h)), h.shape))
+        expected = (wr - 1, wc - 1)
+        assert cell == expected, (
+            f"numba put the WEL sink at 0-based {cell} but 1-based flopy cell "
+            f"({wr}, {wc}) maps to {expected}"
+        )
