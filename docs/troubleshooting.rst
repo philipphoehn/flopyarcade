@@ -182,6 +182,17 @@ helper-well families (``4*``-``6*``) the head RMSE is 0.01-0.12 m with an
 11-15x speedup. The surrogate requires pre-built ``.npz`` tables (see above)
 and the ``flopyarcade[surrogates]`` extra.
 
+Why is ``flopyarcade.play_againstai`` absent from the API reference?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``flopyarcade/play_againstai.py`` imports ``ray.rllib.agents.dqn.ApexTrainer``
+at module import time. Ray 2.x no longer publishes ``ray.rllib.agents``, so the
+module cannot be imported (``ModuleNotFoundError: No module named
+'ray.rllib.agents'``) and Sphinx autodoc silently skips it, leaving that one
+module out of :doc:`/api`. The test suite installs a shim for the removed API
+in ``flopyarcade/tests/conftest.py``; documentation builds do not. Every other
+module listed in :doc:`/api` renders normally.
+
 See also
 --------
 
