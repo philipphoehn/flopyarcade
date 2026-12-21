@@ -74,6 +74,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 
 // ─── Scene setup ───
 const canvas = document.getElementById('canvas');
@@ -170,6 +172,28 @@ for (let i = 0; i < MAX_PATHS; i++) {
   tipMarkers.push(m);
 }
 
+// ─── Contour lines draped on the head surface (EDIT 2) ───
+// render.py::renderContourLines plots linspace(min(head), max(head), 30) levels
+// with alpha=0.5 and matplotlib's default colour cycle. The 3D surface carries
+// the same contours: one fat line object per level, in the same colours, thin
+// (linewidth in px) and semi-transparent, lifted just above the mesh so they
+// read as contours instead of z-fighting with the surface.
+const MAX_CONTOUR_LEVELS = 32;
+const contourLines = [];
+for (let i = 0; i < MAX_CONTOUR_LEVELS; i++) {
+  const mat = new LineMaterial({
+    color: 0xffffff, linewidth: 1.6, worldUnits: false,
+    transparent: true, opacity: 1.0
+  });
+  mat.resolution.set(window.innerWidth, window.innerHeight);
+  const line = new LineSegments2(new LineSegmentsGeometry(), mat);
+  line.frustumCulled = false;
+  line.visible = false;
+  line.userData.n = 0;
+  scene.add(line);
+  contourLines.push(line);
+}
+
 // ─── Connected trajectory lines: fat red Line2 per path ───
 // Beads alone leave visible gaps between stops; the 2D render draws a continuous
 // red polyline, so each path also gets a screen-space fat line (linewidth in px).
@@ -213,31 +237,25 @@ for (let i = 0; i < MAX_WELLS; i++) {
   wellMeshes.push(well);
 }
 
-// Protection zone rings: flat-lying tori with a real, world-unit tube
-// thickness. A LineLoop was sub-pixel at any useful zoom, so it drew
-// nothing. Geometries are cached per (radius, tube) pair and shared.
+// Protection zone: a filled, translucent disc lying exactly on the head field
+// at the well's head height (EDIT 3b). A torus only outlined the zone, while
+// the 2D render fills it, so the 3D viewer fills it too. One unit-radius disc
+// geometry is shared and scaled per frame, like the well cylinders.
 const MAX_RINGS = 8;
-const ringGeos = {};
+const discGeo = new THREE.CircleGeometry(1, 96);
 const ringMeshes = [];
 for (let i = 0; i < MAX_RINGS; i++) {
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(1, 0.05, 12, 96),
-    new THREE.MeshBasicMaterial({ color: 0x00ffcc, transparent: true, opacity: 0.9 })
+    discGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0x00ffcc, transparent: true, opacity: 0.35,
+      side: THREE.DoubleSide, depthWrite: false
+    })
   );
   ring.rotation.x = -Math.PI / 2;
   ring.visible = false;
   scene.add(ring);
   ringMeshes.push(ring);
-}
-
-function ringGeometry(radius, tube) {
-  const key = radius.toFixed(4) + ':' + tube.toFixed(4);
-  let geo = ringGeos[key];
-  if (!geo) {
-    geo = new THREE.TorusGeometry(radius, tube, 12, 96);
-    ringGeos[key] = geo;
-  }
-  return geo;
 }
 
 // World units covered by one screen pixel at the current camera distance.
@@ -304,6 +322,57 @@ function buildLegendGradient(cm) {
   document.getElementById('legend').style.background = legendGradient;
 }
 
+// ─── Contour upload (EDIT 2) ───
+// Levels come from the backend (linspace(min(head), max(head), 30), same as the
+// 2D render). Each level is drawn as its own thin, semi-transparent fat line
+// in matplotlib's cycle colour, lifted a fraction of a cell above the mesh so
+// it reads as a contour instead of z-fighting with the surface.
+function updateContours(data, zBot, zExag, headMin) {
+  const ct = data.contours;
+  if (!ct || !ct.segments) {
+    for (const line of contourLines) {
+      if (line.visible) { line.visible = false; line.userData.n = 0; }
+    }
+    return;
+  }
+  const colors = ct.colors || [];
+  const levels = ct.levels || [];
+  const alpha = isNum(ct.alpha) ? ct.alpha : 1.0;
+  const lift = Math.max(cellSize * 0.06, worldPerPixel() * 0.5);
+  for (let k = 0; k < contourLines.length; k++) {
+    const line = contourLines[k];
+    const flat = ct.segments[k] || [];
+    const nseg = (flat.length / 4) | 0;
+    if (k >= levels.length || nseg === 0) {
+      if (line.visible) { line.visible = false; line.userData.n = 0; }
+      continue;
+    }
+    const y = headY(levels[k], zBot, zExag) + lift;
+    const buf = new Float32Array(nseg * 6);
+    for (let s = 0; s < nseg; s++) {
+      const o = s * 4;
+      buf[s * 6] = worldXOf(flat[o]);
+      buf[s * 6 + 1] = y;
+      buf[s * 6 + 2] = worldZOf(flat[o + 1]);
+      buf[s * 6 + 3] = worldXOf(flat[o + 2]);
+      buf[s * 6 + 4] = y;
+      buf[s * 6 + 5] = worldZOf(flat[o + 3]);
+    }
+    line.geometry.setPositions(buf);
+    line.userData.n = nseg;
+    const hex = colors[k % colors.length] || '#ffffff';
+    line.material.color.set(hex);
+    line.material.transparent = true;
+    line.material.opacity = alpha;
+    // render.py draws contours with zorder=4 above the head array (zorder=2),
+    // i.e. always on top. Match that overlay behaviour so the lines stay solid
+    // instead of z-fighting with the surface they trace.
+    line.material.depthWrite = false;
+    line.material.depthTest = false;
+    line.visible = true;
+  }
+}
+
 function updateSurface(data) {
   const { nrow, ncol, extentX, extentY, zTop, zBot, zExaggeration, heads, headMin, headMax, minX, minY } = data;
   ensureSurface(nrow, ncol);
@@ -345,6 +414,7 @@ function updateSurface(data) {
   posAttr.needsUpdate = true;
   colAttr.needsUpdate = true;
   surfaceGeo.computeVertexNormals();
+  updateContours(data, zBot, zExag, headMin);
 
   // ─── Particle trails: instanced bead chains ───
   // WebGL ignores LineBasicMaterial.linewidth, so the old 1px Line vanished
@@ -395,7 +465,9 @@ function updateSurface(data) {
           const pt = pts[i];
           const h = isNum(pt[2]) ? pt[2] : headMin;
           buf[i * 3] = worldXOf(pt[0]);
-          buf[i * 3 + 1] = headY(h, zBot, zExag) + beadR * 1.2;
+          // EDIT 1: the polyline runs along the surface itself (same y transform
+          // the mesh uses), so it hugs the head field with no gap at any zExag.
+          buf[i * 3 + 1] = headY(h, zBot, zExag);
           buf[i * 3 + 2] = worldZOf(pt[1]);
         }
         line.geometry.setPositions(buf);
@@ -408,8 +480,9 @@ function updateSurface(data) {
       const pt = path[i];
       if (!pt || pt.length < 2) continue;
       const h = isNum(pt[2]) ? pt[2] : headMin;
-      // Beads sit just above the head surface, never inside it
-      _pos.set(worldXOf(pt[0]), headY(h, zBot, zExag) + beadR * 1.2, worldZOf(pt[1]));
+      // EDIT 1: centre the bead exactly one radius above the surface so its
+      // bottom touches the mesh — no air gap and no burial at any zExag.
+      _pos.set(worldXOf(pt[0]), headY(h, zBot, zExag) + beadR, worldZOf(pt[1]));
       _scl.set(beadR, beadR, beadR);
       _m4.compose(_pos, _q, _scl);
       beads.setMatrixAt(drawn, _m4);
@@ -441,9 +514,14 @@ function updateSurface(data) {
     const cap = (zone && isNum(zone.r)) ? Math.max(zone.r * 0.5, wxpp) : Infinity;
     const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
     const height = Math.max(cellSize * 4.0, wxpp * 8.0);
-    // Stand the cylinder on the head surface: centre = surface + height/2
-    m.position.set(worldXOf(w.x), headY(h, zBot, zExag) + height / 2, worldZOf(w.y));
-    m.scale.set(r, height, r);
+    // EDIT 3a: keep the top at the previous maximum extent (surfaceY +
+    // height) but push the bottom below the head field, so the casing
+    // pierces the surface instead of merely resting on it.
+    const surfaceY = headY(h, zBot, zExag);
+    const pierce = Math.max(height, cellSize * 2.0);
+    const total = height + pierce;
+    m.position.set(worldXOf(w.x), surfaceY + (height - pierce) / 2, worldZOf(w.y));
+    m.scale.set(r, total, r);
     // 2D render.py convention: Q>0 injection (blue), Q<0 pumping (red), Q=0 gray
     const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
     m.material.color.setHex(wColor);
@@ -460,15 +538,11 @@ function updateSurface(data) {
     if (i >= circles.length) { if (ring.visible) ring.visible = false; continue; }
     const c = circles[i];
     const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
-    const tube = Math.max(cellSize * 0.1, wxpp * 1.2);
-    const geo = ringGeometry(radius, tube);
-    if (ring.geometry !== geo) {
-      const old = ring.geometry;
-      ring.geometry = geo;
-      if (old) old.dispose();
-    }
     const h = isNum(c.h) ? c.h : headMax;
-    ring.position.set(worldXOf(c.cx), headY(h, zBot, zExag) + tube * 1.5, worldZOf(c.cy));
+    // EDIT 3b: the disc sits exactly on the head field (no floating tube
+    // offset) and is scaled to the zone radius.
+    ring.position.set(worldXOf(c.cx), headY(h, zBot, zExag), worldZOf(c.cy));
+    ring.scale.set(radius, radius, 1);
     ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
     ring.visible = true;
   }
