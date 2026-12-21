@@ -53,6 +53,168 @@ def _build_colormap(n: int = 128) -> list:
         return colors
 
 
+# ── Contour convention copied from the 2D render ──
+# render.py::renderContourLines draws ``n = 30`` levels spanning
+# linspace(min(heads), max(heads), n) with alpha=0.5 and matplotlib's default
+# line cycle, so the 3D viewer reproduces the same spacing, colour and alpha.
+CONTOUR_LEVELS = 30
+CONTOUR_ALPHA = 0.5
+
+
+def _contour_style(n: int = CONTOUR_LEVELS) -> dict:
+    """Contour level count, alpha and colours used by the 2D render.
+
+    ``renderContourLines`` never names contour colours, so matplotlib's
+    default property cycle supplies them; mirroring that here keeps the 3D
+    contours visually identical to the 2D plot.
+
+    Args:
+        n (int, optional): Number of contour levels. Defaults to 30.
+
+    Returns:
+        dict: ``{'n': int, 'alpha': float, 'colors': list[str]}``.
+    """
+    colors = []
+    try:
+        import matplotlib
+        cycle = matplotlib.rcParams['axes.prop_cycle'].by_key().get('color') or []
+        for c in cycle:
+            try:
+                colors.append(matplotlib.colors.to_hex(matplotlib.colors.to_rgba(c)))
+            except Exception:
+                colors.append(str(c))
+    except Exception:
+        colors = []
+    if not colors:
+        colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd',
+                  '#8c564b', '#e377c2', '#7f7f7f', '#bcbd22', '#17becf']
+    return {'n': int(n), 'alpha': float(CONTOUR_ALPHA), 'colors': colors}
+
+
+def _fixed_head_bounds(env):
+    """Fixed head bounds the 2D render colours with, when the env has them.
+
+    ``render.py::_plot_head_array`` plots the head array with
+    ``vmin=self.chd_east, vmax=self.chd_west``. Environments that configure
+    their boundary heads through ``headSpecEast``/``headSpecWest`` instead
+    (e.g. ``1s-d``) carry no chd attributes at all, so that analogous fixed
+    pair is used there.
+
+    Args:
+        env: Environment exposing the boundary head attributes.
+
+    Returns:
+        tuple: ``(vmin, vmax, source)``; ``(None, None, '')`` when absent.
+    """
+    for lo_attr, hi_attr in (('chd_east', 'chd_west'),
+                             ('headSpecEast', 'headSpecWest')):
+        lo = getattr(env, lo_attr, None)
+        hi = getattr(env, hi_attr, None)
+        if lo is None or hi is None:
+            continue
+        try:
+            lo, hi = float(lo), float(hi)
+        except (TypeError, ValueError):
+            continue
+        if lo > hi:
+            lo, hi = hi, lo
+        return lo, hi, '%s=%g/%s=%g' % (lo_attr, lo, hi_attr, hi)
+    return None, None, ''
+
+
+def _marching_squares(z, level: float):
+    """Line segments where the field ``z`` crosses ``level``.
+
+    Cells whose four corners all cross (a saddle) are resolved with the usual
+    centre-average rule so the extracted polylines stay closed instead of
+    dropping ambiguous cells.
+
+    Args:
+        z: Field shaped ``(nrow, ncol)``.
+        level: Contour level value.
+
+    Returns:
+        np.ndarray or None: ``(N, 4)`` array of grid-index endpoints
+        ``(row_a, col_a, row_b, col_b)``; ``None`` when the field is too small
+        or the level crosses nothing.
+    """
+    z = np.asarray(z, dtype=np.float64)
+    if z.ndim != 2 or z.shape[0] < 2 or z.shape[1] < 2:
+        return None
+    # Masked (NaN) cells are treated as sitting exactly on the level, so an
+    # inactive cell can never manufacture a crossing of its own.
+    with np.errstate(invalid='ignore'):
+        zc = np.where(np.isnan(z), level, z)
+    a, b = zc[:-1, :-1], zc[:-1, 1:]
+    c, d = zc[1:, :-1], zc[1:, 1:]
+    ab_a, ab_b = a >= level, b >= level
+    ab_c, ab_d = c >= level, d >= level
+    top = ab_a ^ ab_b       # edge between the two corners of row i
+    bottom = ab_c ^ ab_d    # edge between the two corners of row i + 1
+    left = ab_a ^ ab_c      # edge between the two corners of column j
+    right = ab_b ^ ab_d     # edge between the two corners of column j + 1
+    crossed = (top.astype(np.int8) + bottom.astype(np.int8)
+               + left.astype(np.int8) + right.astype(np.int8))
+
+    def _frac(p, q):
+        """Linear crossing parameter of ``level`` along an edge."""
+        with np.errstate(divide='ignore', invalid='ignore'):
+            f = (level - p) / (q - p)
+        return np.clip(np.where(np.isfinite(f), f, 0.5), 0.0, 1.0)
+
+    fracs = {'top': _frac(a, b), 'bottom': _frac(c, d),
+             'left': _frac(a, c), 'right': _frac(b, d)}
+    edges = {'top': top, 'bottom': bottom, 'left': left, 'right': right}
+
+    def _coords(name, ri, rj):
+        """Grid-index (row, col) of one edge's crossings at the given cells."""
+        f = fracs[name][ri, rj]
+        rows = ri.astype(np.float64)
+        cols = rj.astype(np.float64)
+        if name == 'top':
+            cols = cols + f
+        elif name == 'bottom':
+            rows = rows + 1.0
+            cols = cols + f
+        elif name == 'left':
+            rows = rows + f
+        else:
+            rows = rows + f
+            cols = cols + 1.0
+        return rows, cols
+
+    def _connect(edge_a, edge_b, cells):
+        """Join the crossings of two cell edges over ``cells``."""
+        ri, rj = np.nonzero(cells)
+        if ri.size == 0:
+            return
+        ra, ca = _coords(edge_a, ri, rj)
+        rb, cb = _coords(edge_b, ri, rj)
+        segs.append(np.column_stack((ra, ca, rb, cb)))
+
+    segs = []
+    # A cell's number of crossings is always even, so every cell connects its own
+    # crossings: two-crossing cells have exactly one valid pairing, and the
+    # ambiguous four-crossing (saddle) cells pick one of the two pairings using
+    # the cell-centre value, which keeps the level set closed.
+    two = crossed == 2
+    for e0, e1 in (('top', 'left'), ('top', 'right'), ('bottom', 'left'),
+                    ('bottom', 'right'), ('top', 'bottom'), ('left', 'right')):
+        _connect(e0, e1, two & edges[e0] & edges[e1])
+    four = crossed == 4
+    centre = np.where(four, (a + b + c + d) / 4.0, level)
+    for pairings, keep in (((('top', 'right'), ('bottom', 'left')),
+                            four & (centre >= level)),
+                           ((('top', 'left'), ('bottom', 'right')),
+                            four & ~(centre >= level))):
+        for e0, e1 in pairings:
+            _connect(e0, e1, keep & edges[e0] & edges[e1])
+    if not segs:
+        return None
+    return np.vstack(segs)
+
+
+
 class WebGLViewer:
     """Serves the 3D WebGL viewer with a JSON data API."""
 
@@ -65,13 +227,19 @@ class WebGLViewer:
         self.host = host
         self.nsteps = nsteps
         self.fps = fps
-        # P4: Fixed head range (try env attrs, then CLI, then auto)
+        # EDIT 4: fixed head bounds -- the pair the 2D render colours the head
+        # array with (render.py::_plot_head_array passes vmin=chd_east,
+        # vmax=chd_west). Environments that spell those boundary heads
+        # headSpecEast/headSpecWest instead (e.g. 1s-d) use that analogous
+        # fixed pair; an explicit --vmin/--vmax still wins.
         self.vmin = vmin
         self.vmax = vmax
+        env_lo, env_hi, bounds_source = _fixed_head_bounds(env)
         if self.vmin is None:
-            self.vmin = getattr(env, 'chd_east', None)
+            self.vmin = env_lo
         if self.vmax is None:
-            self.vmax = getattr(env, 'chd_west', None)
+            self.vmax = env_hi
+        self.headBoundsSource = bounds_source or ''
         # D9: Vertical exaggeration
         self.zexag = float(zexag)
         # D5: Try env's colormap first, fall back to built-in
@@ -538,6 +706,8 @@ class WebGLViewer:
                        for v in row] for row in heads],
             "headMin": hmin,
             "headMax": hmax,
+            "headBoundsSource": self.headBoundsSource,
+            "contours": self._contour_geometry(heads),
             "trajectory": max(paths, key=len) if paths else [],
             "paths": paths,
             "cellSize": self._cell_size(),
@@ -548,6 +718,87 @@ class WebGLViewer:
             "step": self._state["step"],
             "totalSteps": self.nsteps,
         }
+
+    # ── contour geometry (EDIT 2) ──
+
+    def _contour_levels(self, heads) -> list:
+        """Contour level values with the 2D render's spacing.
+
+        ``render.py::renderContourLines`` draws
+        ``linspace(min(heads), max(heads), n)`` levels with ``n = 30``, so the
+        3D viewer uses the identical expression and count; both plots therefore
+        share value spacing instead of drifting apart.
+
+        Args:
+            heads: Head field shaped ``(nrow, ncol)``.
+
+        Returns:
+            list: ``CONTOUR_LEVELS`` level values spanning the field range.
+        """
+        z = np.asarray(heads, dtype=np.float64)
+        hmin = float(np.nanmin(z))
+        hmax = float(np.nanmax(z))
+        if not (hmax > hmin):
+            return [float(hmin)]
+        n = max(int(CONTOUR_LEVELS), 2)
+        return [hmin + (hmax - hmin) * k / (n - 1) for k in range(n)]
+
+    def _contour_geometry(self, heads) -> dict:
+        """Contour levels, 2D styling and the draped line segments.
+
+        Args:
+            heads: Head field shaped ``(nrow, ncol)``.
+
+        Returns:
+            dict: ``{'levels', 'colors', 'alpha', 'segments'}`` where
+            ``segments[k]`` is a flat list of planar ``(x, y)`` pairs (two per
+            line segment) for contour level ``k``.
+        """
+        z = np.asarray(heads, dtype=np.float64)
+        levels = self._contour_levels(z)
+        if z.ndim != 2 or z.shape[0] < 2 or z.shape[1] < 2:
+            return {'levels': levels, 'colors': [], 'alpha': CONTOUR_ALPHA,
+                    'segments': [[] for _ in levels]}
+        style = _contour_style()
+        return {'levels': levels, 'colors': style['colors'],
+                'alpha': style['alpha'],
+                'segments': self._contour_segments(z, levels)}
+
+    def _contour_segments(self, heads, levels) -> list:
+        """Planar line segments of every contour level.
+
+        Args:
+            heads: Head field shaped ``(nrow, ncol)``.
+            levels: Contour level values.
+
+        Returns:
+            list: one flat coordinate list per level, each holding planar
+            ``(x, y)`` pairs ``[x0, y0, x1, y1, ...]`` in the frame the
+            frontend maps onto the head surface (``x = minX + j*dx``,
+            ``y = minY + i*dy``).
+        """
+        z = np.asarray(heads, dtype=np.float64)
+        if z.ndim != 2 or z.shape[0] < 2 or z.shape[1] < 2:
+            return [[] for _ in levels]
+        nrow, ncol = z.shape
+        dx = self._extent()[0] / max(ncol, 1)
+        dy = self._extent()[1] / max(nrow, 1)
+        minx = float(getattr(self.env, 'minX', 0.0) or 0.0)
+        miny = float(getattr(self.env, 'minY', 0.0) or 0.0)
+        out = []
+        for lvl in levels:
+            segs = _marching_squares(z, float(lvl))
+            if segs is None or len(segs) == 0:
+                out.append([])
+                continue
+            arr = np.asarray(segs, dtype=np.float64).reshape(-1, 4)
+            # Row 0 of the head array is the north edge (largest planar y), the
+            # same convention `_sample_head` and render.py's contour axes use.
+            xs = minx + arr[:, 1] * dx
+            ys = miny + (nrow - 1 - arr[:, 0]) * dy
+            out.append([round(float(v), 3) for v
+                        in np.column_stack((xs, ys)).reshape(-1)])
+        return out
 
     # ── Environment stepping ──
 
