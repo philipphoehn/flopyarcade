@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.8.9] - 2026-12-21 - white-line-anchoring-and-continuous-envtypes
+
+### Fixed
+- **White best-travel-path line wandered under surrogate mode.** `render.py` draws the ideal
+  trajectory as a horizontal line at the SCALAR `self.particleY` (x spans `minX .. minX+extentX`),
+  and `modpath_runner` (the MODFLOW reference) fixes `particleX`/`particleY` once at particle
+  release and never overwrites them. Both surrogate solvers overwrote those two attributes every
+  step, so the white line moved with the particle. Surrogate solvers now keep `particleX`/`particleY`
+  spawn-anchored exactly like MODFLOW.
+- **numba advanced physics from a mirrored-X convention.** `numba_solver` fed `_advect_particle` the
+  `particleX` value (`extentX - coords_x`, i.e. mirrored) instead of `particleCoords`. It now reads
+  the live position from `particleCoords`, the convention `direct_solver` and MODFLOW use. Measured:
+  pristine numba terminated at step 1 for every 1s-d seed (degenerate); it now runs real episodes
+  (194-200 steps) and its 1-step heads match MODFLOW to max 2.2e-4 / rmse 1.0e-4.
+- **`1s-c` / `1r-c` could not be constructed with a scalar action.** Their handler
+  (`actions.update_action_1c`) indexes `action[0..n-1]`, so a scalar action raised
+  `TypeError: 'int' object is not subscriptable`. Scalar actions are now normalized to the declared
+  Box width at the single `setActionValue` dispatch boundary; vector actions are unchanged.
+
+### Measured (1s-d, 100x100, action 0)
+- White-line polyline data (`minX`, `minX+extentX`, `particleY`, `particleY`) max-abs-diff vs
+  MODFLOW = 0.000e+00 for seeds 1/7/42/123 in `none`, `greens`, `numba` AND `direct`; unique
+  `particleY` values per episode = 1 in every mode (was 10 in the surrogate modes)
+- 1-step head parity vs MODFLOW: `greens` max 1.79e-4 .. 1.83e-4 (rmse 9.8e-5 .. 1.02e-4) for
+  seeds 1/7/42/123 — identical to 0.8.8, so `none`/`greens` physics is untouched; numba max
+  2.21e-4 .. 2.25e-4; `direct` == `greens`
+- Episode steps: `none` 6/15/23/17, `greens` 6/16/23/17, `direct` 6/16/23/17 (unchanged from 0.8.8)
+- `1s-c`/`1r-c` construct and step at 10x10 and 100x100 for `solver_backend` in
+  {`mf2005`,`numba`,`direct`} with scalar AND vector actions; head std 1.14-25.7 (non-degenerate)
+- Fast tier: 5 failed / 2667 passed / 2 skipped / 182 deselected — failures are exactly the
+  documented pre-existing `test_solver_parity` set. Zero NEW failures.
+
+### Tests
+- `test_convention_golden.py`: +6 tests — white-line anchoring (`particleY` unique == 1 for
+  numba/direct and equality with the MODFLOW reference), `1s-c`/`1r-c` scalar+vector
+  construct-and-step with non-degenerate heads, and the numba live-position convention
+  (`particleX`/`particleY` stay at the spawn value while `particleCoords` advances).
+
 ## [0.8.8] - 2026-12-21 - numba-convention-parity
 
 ### Fixed

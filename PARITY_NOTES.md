@@ -203,3 +203,55 @@ NEW failure root cause (measured, NOT fixed here): flopyarcade/numba_solver.py:3
 1 test_c12_sphinx_docs (documented pre-existing) + 1 test_cov_envbase::test_fig_to_array
 (verified failing identically on pristine ab3eabf). test_solvers_coverage: 0 failures
 (test_10x10_agreement now passes).
+
+## Open defects observed while auditing documentation (2026-12-21)
+
+Found while validating the documentation build. These are application-level, not
+documentation-level, and are recorded here rather than patched silently.
+
+| Test | Symptom | Notes |
+| --- | --- | --- |
+| `tests/test_solver_parity.py` (5 tests) | Episode ends early: `len(rewards)` is 7/10/47 where the test asserts `N_STEPS == 50` | Direct, Numba and MODFLOW reward traces differ in length and magnitude; parity assertions cannot hold until step counts agree |
+| `tests/test_cov_envbase.py::TestFigToArray::test_fig_to_array` | `ValueError: cannot reshape array of size 1 into shape (20, 10, 4)` in `render.py` | Figure-to-array conversion returns a single flattened value for this backend |
+
+All six reproduce on an unmodified checkout (`git stash` of all documentation
+changes produces the identical failures), so they pre-date the documentation work.
+
+## 0.8.9 — white-line anchoring, numba live position, continuous envtypes
+
+### GAP 1 — white best-travel-path line wandered under surrogate mode (measured)
+- Mechanism: `render.py` `renderIdealParticleTrajectory` plots `x=[minX, minX+extentX]`,
+  `y=[particleY, particleY]` from the SCALAR `self.particleY`. `modpath_runner` (the MODFLOW
+  reference) fixes `particleX`/`particleY` once at particle release and never overwrites them.
+  Both surrogate solvers overwrote those attributes every step, so the white line moved with the
+  particle. Proof is DATA-BASED (attribute readback), not visual.
+- Fix: surrogate solvers keep `particleX`/`particleY` spawn-anchored; the numba kernel now reads
+  its live position from `particleCoords` (the convention `direct_solver`/MODFLOW use).
+- White-line tuple (minX, minX+extentX, particleY, particleY): max-abs-diff vs MODFLOW =
+  **0.000e+00** for seeds 1/7/42/123 in `none`, `greens`, `numba` AND `direct`.
+  Unique `particleY` values per episode: **1 in every mode** (was 10 in the surrogate modes).
+- numba physics consequence (approved option A): pristine numba terminated at step 1 for every
+  1s-d seed (degenerate — the mirrored-X spawn sat on the eastern boundary); patched numba runs
+  real episodes (194/200/200/200 steps) and its 1-step heads match MODFLOW to max 2.2e-4 /
+  rmse 1.0e-4. Reward MAD numba-vs-`none` (min(len) protocol): pristine 36.72/26.50/14.01/24.63
+  vs patched 38.02/35.75/24.73/26.10 — NOT comparable, because pristine numba episodes are 1 step
+  long; the meaningful change is 1 degenerate step -> a real 194-200 step episode.
+
+### GAP 2 — `1s-c` / `1r-c` TypeError (measured)
+- Mechanism: `actions.update_action_1c` indexes `action[0..n-1]`; `flopyarcade.py` routes both
+  `1s-c` and `1r-c` to it, so a scalar action raised `TypeError: 'int' object is not subscriptable`.
+  The `[inc, dec]` vector is the documented contract, so the scalar boundary was the defect.
+- Fix: scalar actions are normalized to the declared Box width at the single `setActionValue`
+  dispatch boundary. No try/except wrapper, no widened signature; vector actions unchanged.
+- Matrix verified: `1s-c`/`1r-c` x 10x10 & 100x100 x `solver_backend` {`mf2005`,`numba`,`direct`}
+  x {scalar, vector} all construct and step, heads non-degenerate (std 1.14-25.7).
+  `surrogate='greens'` works at 100x100 for both; at 10x10 it raises FileNotFoundError because no
+  10x10 table is published for ANY envtype (data availability, unrelated to this fix).
+
+### Non-regression check
+- 1s-d 100x100 1-step head parity vs MODFLOW: `greens` max 1.79e-4..1.83e-4 (rmse 9.8e-5..1.02e-4)
+  for seeds 1/7/42/123 — identical to 0.8.8; episode steps `none` 6/15/23/17,
+  `greens` 6/16/23/17 (unchanged from 0.8.8).
+- Fast tier: 5 failed / 2667 passed / 2 skipped / 182 deselected; the 5 failures are exactly the
+  documented pre-existing `test_solver_parity` set. Zero NEW failures.
+

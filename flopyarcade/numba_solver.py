@@ -1,18 +1,25 @@
 """Numba JIT PCG groundwater flow solver.
 
 Replaces MODFLOW subprocess with in-process Numba-compiled PCG iterative solver.
-Zero external dependencies (no C binaries, no SciPy sparse). Valid for:
-  single-layer, uniform-K, CHD-boundary environments (1s-d, 1s-c, 1r-d, 1r-c).
+Zero external dependencies (no C binaries, no SciPy sparse). Valid for
+single-layer, uniform-K, CHD-boundary environments (1s-d, 1s-c, 1r-d, 1r-c).
 
-Physics: Backward-Euler finite-difference discretization of
-    Sy/dt * (h_new - h_old) = -div(K * grad(h_new)) + q
+Physics: backward-Euler finite-difference discretization of
+:math:`Sy/dt * (h_new - h_old) = -div(K * grad(h_new)) + q`.
 
-The linear system is:
+The linear system is
+
+.. code-block:: text
+
     A @ h_new_int = b
-where:
-    A has diagonal = 4*beta + Sy/dt (constant for uniform grid)
-    off-diagonals = -beta (4-neighbor stencil)
-    b = (Sy/dt)*h_old + CHD_contributions + well_source
+
+where
+
+.. code-block:: text
+
+    A has diagonal    = 4*beta + Sy/dt   (constant for uniform grid)
+    off-diagonals     = -beta             (4-neighbor stencil)
+    b                 = (Sy/dt)*h_old + CHD_contributions + well_source
 
 PCG with Jacobi preconditioner (diagonal is constant → trivial M^{-1}).
 Using h_old as initial guess gives 1-3 iterations for similar RHS.
@@ -418,17 +425,18 @@ class NumbaSolverMixin:
 
         h_3d = h_full.reshape(1, self.nRow, self.nCol)
 
-        # Advect particle
-        px, py = self.particleX, self.particleY
+        # Advect particle. Read the live position from particleCoords:
+        # particleX/particleY hold the episode-anchored spawn values that
+        # modpath_runner (the MODFLOW reference) fixes at particle release
+        # and never overwrites, so they must not drive the physics position.
+        px, py = self.particleCoords[0], self.particleCoords[1]
         px_new, py_new = _advect_particle(
             h_new_int, px, py,
             self.nRow, self.nCol, K, dRow, dCol, dt,
             self.extentX, self.extentY
         )
 
-        # Update state
-        self.particleX = px_new
-        self.particleY = py_new
+        # Update state (particleX/particleY stay spawn-anchored, as modpath_runner does)
         self.particleCoords = [px_new, py_new, self.particleZ]
 
         self.trajectories['x'].append(np.array([px, px_new]))

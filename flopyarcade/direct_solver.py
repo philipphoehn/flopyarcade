@@ -414,10 +414,10 @@ class DirectSolverMixin:
         px_new = max(0.0, min(self.extentX, px_new))
         py_new = max(0.0, min(self.extentY, py_new))
 
-        # Update state (match what modpath_runner sets)
-        self.particleX = px_new
-        self.particleY = py_new
-        self.particleZ = self.particleZ  # unchanged (single layer)
+        # Update state. modpath_runner (the MODFLOW reference path) fixes
+        # particleX/particleY once at particle release and never overwrites
+        # them, which keeps the ideal best-travel-path line episode-anchored.
+        # Mirror that convention: track the live position in particleCoords.
         self.particleCoords = [px_new, py_new, self.particleZ]
 
         # Update trajectories
