@@ -78,8 +78,10 @@ autodoc_mock_imports = [
 _OPTIONAL = ("IPython", "mlflow", "mpl_toolkits", "optuna", "pandas", "pygifsicle", "render3d", "sklearn", "tqdm", "xmipy", "yaml")
 for _name in _OPTIONAL:
     try:
-        importlib.util.find_spec(_name)
+        _spec = importlib.util.find_spec(_name)
     except (ImportError, ValueError, AttributeError):
+        _spec = None
+    if _spec is None:
         autodoc_mock_imports.append(_name)
 
 
