@@ -210,9 +210,10 @@ class DirectSolverMixin:
     def _collect_wells(self):
         """Collect all wells (main + helper) as list of (flat_idx, q) pairs."""
         wells = []
-        # Main well
-        wr = self.wellCellRow
-        wc = self.wellCellColumn
+        # Main well: wellCellRow/Column are 1-based (flopy cell convention),
+        # same as MODFLOW's WEL6 conversion (wellCellRow - 1, wellCellColumn - 1)
+        wr = self.wellCellRow - 1
+        wc = self.wellCellColumn - 1
         well_flat = wr * self.nCol + wc
         if 0 <= well_flat < self.nRow * self.nCol:
             wells.append((well_flat, self.wellQ))
@@ -357,8 +358,11 @@ class DirectSolverMixin:
         # Get CHD boundary values (handles all env types: 1s-d, 2s-d, 3s-d)
         chd_west = self.headSpecWest
         chd_east = self.headSpecEast
-        chd_north = getattr(self, 'actionValueNorth', getattr(self, 'headSpecNorth', self.headSpecWest))
-        chd_south = getattr(self, 'actionValueSouth', getattr(self, 'headSpecSouth', self.headSpecEast))
+        # MODFLOW binds array row 0 to actionValueSouth and the last row to
+        # actionValueNorth (env_base.py: strt[:, 0] / strt[:, -1]), i.e. its
+        # "north" value lives on the LAST row. Bind by array row for parity.
+        chd_north = getattr(self, 'actionValueSouth', getattr(self, 'headSpecSouth', self.headSpecWest))
+        chd_south = getattr(self, 'actionValueNorth', getattr(self, 'headSpecNorth', self.headSpecEast))
 
         # Collect all wells (main + helpers)
         wells = self._collect_wells()

@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.8.7] - 2026-12-21 - well-index-and-chd-binding-parity
+
+### Fixed
+- **WEL6 sink was one cell off (direct solver).** `FloPyEnv.wellCellRow`/`wellCellColumn`
+  are flopy 1-BASED cell numbers (same convention as `modflow_runner._createWellPackage`,
+  which converts with `l-1, r-1, c-1`). `direct_solver._collect_wells` used them raw as
+  0-based, displacing the pumping well by one row and one column. Now mapped with
+  `wr = self.wellCellRow - 1`, `wc = self.wellCellColumn - 1`.
+- **CHD north/south array-row binding was inverted (direct solver).** MODFLOW binds array
+  row 0 to `actionValueSouth` and the last row to `actionValueNorth` (see the `strt` setup in
+  `env_base.py`). `run_direct_solver` imposed the opposite pair, transposing the two
+  Dirichlet edge values. `chd_north` now reads `actionValueSouth` and `chd_south` reads
+  `actionValueNorth`; the local names are deliberately array-row-oriented and carry a comment.
+
+### Verification
+- 1s-d 100x100, 1 step, action 0, surrogate `none` vs `greens`: head max-abs-diff / rmse =
+  0.000180/0.000099 (seed 1), 0.000183/0.000102 (7), 0.000180/0.000098 (42),
+  0.000179/0.000098 (123). Before the fixes: max-diff 2.3047 / rmse 1.0879 (seed 42).
+- New fast-tier golden test `flopyarcade/tests/test_convention_golden.py` (4 tests) locks both
+  conventions: head-field surrogate-vs-MODFLOW max-abs-diff < 1e-3, CHD row binding, the
+  1-based well index mapping, and the WEL6 cell MODFLOW actually writes.
+
 ## [0.8.6] - 2026-12-20 - surrogate-advection-porosity
 
 ### Fixed

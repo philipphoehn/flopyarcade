@@ -156,3 +156,25 @@ In every seed the two boundary Dirichlet values are EXACTLY TRANSPOSED, and the 
 NOT A TOLERANCE ISSUE, NOT the conductance stencil, NOT the row/col->x/y orientation of the whole field (flipud/T/rot180 do not collapse it, only the two boundary rows transpose).
 EXACT FIX (bounded, NOT applied here): in flopyarcade/surrogates/greens_lookup.py (predict/_state_key) and/or flopyarcade/surrogates/greens_build.py, impose actionValueSouth on row 0 and actionValueNorth on the last row to match env_base.py:1563-1564 (strt[:,0,:]=actionValueSouth; strt[:,-1,:]=actionValueNorth), and rebuild/regenerate the 100x100 1s-d Green's table accordingly.
 GATE head max<1e-3 NOT MET (measured 1.64-2.81). NOT PUBLISHED. version stays 0.8.6.
+
+## 0.8.7 (2026-12-21) — GATE MET for direct solver: two convention fixes
+1. flopyarcade/direct_solver.py `_collect_wells`: wellCellRow/wellCellColumn are flopy
+   1-BASED (same convention as modflow_runner._createWellPackage: l-1, r-1, c-1). Mapping
+   with `wr = wellCellRow-1`, `wc = wellCellColumn-1` puts the WEL6 sink on the intended cell.
+2. flopyarcade/direct_solver.py `run_direct_solver`: MODFLOW binds array row 0 to
+   actionValueSouth and the last row to actionValueNorth. `chd_north` now reads
+   actionValueSouth and `chd_south` actionValueNorth (array-row-oriented names + comment).
+GATE (1s-d 100x100, 1 step, action 0, surrogate none-vs-greens), verified on this tree:
+  seed 1 maxdiff 0.000180 / rmse 0.000099; seed 7 0.000183/0.000102;
+  seed 42 0.000180/0.000098; seed 123 0.000179/0.000098. Gate head max < 1e-3: MET
+  (was 2.3047 / 1.0879 for seed 42 before the fixes).
+Regression lock: flopyarcade/tests/test_convention_golden.py (4 tests, fast tier).
+FAST TIER: 7 failed / 2656 passed / 2 skipped / 182 deselected = 5 known
+  test_solver_parity (byte-identical on pristine code) + 1 pre-existing
+  test_c12_sphinx_docs::test_conf_has_napoleon (docs/conf.py sets napoleon_numpy_docstring)
+  + 1 NEW test_solvers_coverage::TestNumbaDirectAgreement::test_10x10_agreement.
+NEW failure root cause (measured, NOT fixed here): flopyarcade/numba_solver.py:352-355
+  carries the SAME inverted CHD N/S binding (chd_n=actionValueNorth on array row 0).
+  Mirroring fix 2 there moved numba-vs-MODFLOW 1s-d rmse 1.0879 -> 0.0284 at 100x100,
+  but 10x10 numba-vs-direct still differs by 106.6 (tolerance 0.5*98.9), so the numba
+  path needs its own investigation; the change was reverted, not shipped unmeasured.
