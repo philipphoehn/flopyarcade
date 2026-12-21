@@ -134,9 +134,10 @@ Common install problems
   ``flopyarcade.webgl_viewer:main``, but ``flopyarcade/webgl_viewer.py`` does not
   exist on ``main``, so the command raises ``ModuleNotFoundError``. Use
   ``flopyarcade-benchmark`` and ``python -m flopyarcade.play`` instead.
-- **Version numbers disagree.** ``pyproject.toml`` declares ``0.8.6`` while
-  ``flopyarcade.__version__`` reports ``0.7.39``. Read the installed release with
-  ``importlib.metadata.version('flopyarcade')``.
+- **``flopyarcade.__version__`` shows an older number.** It reports the
+  *installed distribution* version via ``importlib.metadata``, so it lags
+  ``pyproject.toml`` whenever the interpreter imports a previously installed
+  wheel. Reinstall with ``pip install -e .`` to synchronise the two.
 
 See also
 --------

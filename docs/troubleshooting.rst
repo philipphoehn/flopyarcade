@@ -143,9 +143,11 @@ The 3D play module does exist and is documented in the README:
 Version string mismatch
 -----------------------
 
-``pyproject.toml`` declares ``version = "0.8.6"`` while
-``flopyarcade/__init__.py`` defines ``__version__ = "0.7.39"``. The two
-strings disagree on ``main``; this is a known inconsistency. Compare with:
+``flopyarcade.__version__`` resolves to the *installed distribution* version
+via ``importlib.metadata`` and falls back to a literal only for uninstalled
+source checkouts. If it prints an older number than ``pyproject.toml``, the
+interpreter is importing a previously installed wheel; reinstall with
+``pip install -e .`` (editable) or ``pip install -U flopyarcade``. Compare with:
 
 .. code-block:: bash
 

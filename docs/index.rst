@@ -82,10 +82,11 @@ the full parameter list and :doc:`/tutorials/first_env` for a guided walkthrough
 
    api
    development
-   ../CHANGELOG
-   ../ROADMAP
-   ../LEADERBOARD
-   ../CONTRIBUTING
+   changelog
+   roadmap
+   leaderboard
+   contributing
+   wishlist
 
 Indices and tables
 ==================

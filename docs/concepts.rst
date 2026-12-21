@@ -53,7 +53,7 @@ Environment families
      - Control and reward
    * - ``0*``
      - ``0s-c``
-     - Experimental (README table row; see note below)
+     - Experimental: 0 pumping wells, continuous ``up``/``down`` actions; no surrogate table (see note below)
    * - ``1*``
      - ``1s-d``, ``1s-c``, ``1r-d``, ``1r-c``
      - One pumping well. ``-d``: ``['down', 'up', 'keep']``; ``-c``: ``['up', 'down']``. Reward ``trajectory``
@@ -75,9 +75,10 @@ Environment families
 
 .. note::
 
-   The benchmark table in ``README.md`` lists a row ``0s-d``. The key that
-   actually exists in ``ENV_CONFIG`` is ``0s-c``. Treat
-   ``flopyarcade/env_config.py`` as authoritative.
+   ``0s-c`` is experimental and asymmetric with the other families: it has no
+   pumping wells and a continuous ``up``/``down`` action space, and it is
+   absent from ``ALL_ENVTYPES`` in ``flopyarcade/surrogates/greens_build.py``,
+   so no Green's-function surrogate table ships for it.
 
 Objective: particle transport
 -----------------------------
