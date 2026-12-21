@@ -4,14 +4,59 @@ FloPyArcade.
 Simulated groundwater flow environments to test reinforcement learning algorithms.
 """
 
-__version__ = "0.7.39"
 __author__ = 'Philipp Hoehn'
 
+
+def _resolve_version():
+    """Report the installed distribution version.
+
+    ``pyproject.toml`` stays the single source of truth; the literal below is
+    only a fallback for source checkouts that carry no installation metadata.
+    """
+    try:
+        from importlib.metadata import version
+    except ImportError:  # Python < 3.8
+        from importlib_metadata import version
+    try:
+        return version('flopyarcade')
+    except Exception:
+        return '0.8.7'
+
+
+class _Unavailable:
+    """Placeholder for a public name whose import failed.
+
+    Using it raises an actionable message instead of the cryptic
+    ``TypeError: 'NoneType' object is not callable``.
+    """
+
+    def __init__(self, symbol, reason=''):
+        self._symbol = symbol
+        self._reason = reason
+
+    def _fail(self, *args, **kwargs):
+        raise ImportError(
+            f"flopyarcade: '{self._symbol}' is unavailable. Underlying error: "
+            f"{self._reason or 'unknown import failure'}. Fix: reinstall the "
+            'package in the interpreter you use (on Colab: '
+            '%pip install -U "flopyarcade[solvers]" then Runtime > Restart '
+            'runtime).'
+        )
+
+    def __call__(self, *args, **kwargs):
+        return self._fail(*args, **kwargs)
+
+    def __getattr__(self, item):
+        if item.startswith('_'):
+            raise AttributeError(item)
+        return self._fail()
+
+
+__version__ = _resolve_version()
 
 from os import chdir, remove
 from os.path import dirname, exists, join, realpath
 from zipfile import ZipFile
-import traceback
 
 
 # unarchiving simulators (skip on read-only installs)
@@ -34,46 +79,35 @@ for _zip_name, _subfolder in [
             print(f'flopyarcade: could not extract {_zip_name}: {e}')
 
 
-try:
-    from .flopyarcade import FloPyEnv
-except Exception as e:
-    print(f'flopyarcade WARNING: FloPyEnv unavailable: {e}')
-    traceback.print_exc()
-    FloPyEnv = None
+from importlib import import_module
 
-try:
-    from .arcade import FloPyArcade
-except Exception as e:
-    print(f'flopyarcade WARNING: FloPyArcade unavailable: {e}')
-    FloPyArcade = None
+_UNAVAILABLE = {}
 
-# Solvers are optional
-FloPyAgent = None
-try:
-    from flopyarcade_solvers import FloPyAgent
-except Exception:
+
+def _bind(symbol, module_name, attribute=None):
+    """Import a public name, or bind a placeholder explaining the failure."""
+    attribute = attribute or symbol
     try:
-        from .agent import FloPyAgent
-    except Exception as e:
-        print(f'flopyarcade WARNING: FloPyAgent unavailable: {e}')
-        FloPyAgent = None
+        return getattr(import_module(module_name), attribute)
+    except Exception as error:
+        reason = f'{type(error).__name__}: {error}'
+        _UNAVAILABLE[symbol] = reason
+        return _Unavailable(symbol, reason)
+
+
+FloPyEnv = _bind('FloPyEnv', 'flopyarcade.flopyarcade')
+FloPyArcade = _bind('FloPyArcade', 'flopyarcade.arcade')
+
+# Solvers are optional: a dedicated package wins over the in-tree agent.
+FloPyAgent = _bind('FloPyAgent', 'flopyarcade_solvers')
+if isinstance(FloPyAgent, _Unavailable):
+    FloPyAgent = _bind('FloPyAgent', 'flopyarcade.agent')
 
 # In-process solvers (optional: require numba / scipy)
-try:
-    from .numba_solver import NumbaSolverMixin
-except Exception:
-    NumbaSolverMixin = None
-
-try:
-    from .direct_solver import DirectSolverMixin
-except Exception:
-    DirectSolverMixin = None
-
+NumbaSolverMixin = _bind('NumbaSolverMixin', 'flopyarcade.numba_solver')
+DirectSolverMixin = _bind('DirectSolverMixin', 'flopyarcade.direct_solver')
 
 # Surrogate boost (optional)
-try:
-    from .surrogate_boost import SurrogateBoost
-except Exception:
-    SurrogateBoost = None
+SurrogateBoost = _bind('SurrogateBoost', 'flopyarcade.surrogate_boost')
 
 __all__ = ['FloPyEnv', 'FloPyArcade', 'FloPyAgent', 'NumbaSolverMixin', 'DirectSolverMixin', 'SurrogateBoost']

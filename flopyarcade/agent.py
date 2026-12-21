@@ -104,21 +104,56 @@ import multiprocessing
 from multiprocessing import Pool as Pool
 from multiprocessing.dummy import Pool as ThreadPool
 from pickle import dump, load
-from tensorflow.keras.initializers import glorot_uniform, glorot_normal, random_uniform, random_normal
-from tensorflow.keras.layers import Activation, BatchNormalization, Conv2D, Dense
-from tensorflow.keras.layers import Dropout, Flatten, MaxPooling2D
-from tensorflow.keras.models import clone_model, load_model, model_from_json
-from tensorflow.keras.models import save_model
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.optimizers import Adam
-from tensorflow.keras.random import SeedGenerator
 from random import sample as randomSample, seed as randomSeed
 from random import shuffle
-from tensorflow.compat.v1 import ConfigProto, set_random_seed
-from tensorflow.compat.v1 import Session as TFSession
-from tensorflow.keras import backend as K
-# from tensorflow.compat.v1.keras import backend as K
-from tensorflow.keras.models import load_model as TFload_model
+
+# TensorFlow/Keras symbols belong to the optional extra flopyarcade[solvers].
+# This module is the only place that uses them, and only inside method bodies,
+# so an unusable TensorFlow install must not break `import flopyarcade`.
+def _tensorflow_unavailable(symbol):
+    def _missing(*args, **kwargs):
+        raise ImportError(
+            f"flopyarcade: '{symbol}' requires TensorFlow, which could not be "
+            'imported in this environment. Install the optional extra with: '
+            'pip install "flopyarcade[solvers]"')
+    return _missing
+
+
+try:
+    from tensorflow.keras.initializers import glorot_uniform, glorot_normal, random_uniform, random_normal
+    from tensorflow.keras.layers import Activation, BatchNormalization, Conv2D, Dense
+    from tensorflow.keras.layers import Dropout, Flatten, MaxPooling2D
+    from tensorflow.keras.models import clone_model, load_model, model_from_json, save_model, Sequential
+    from tensorflow.keras.optimizers import Adam
+    from tensorflow.keras.random import SeedGenerator
+    from tensorflow.compat.v1 import ConfigProto, set_random_seed
+    from tensorflow.compat.v1 import Session as TFSession
+    from tensorflow.keras import backend as K
+    from tensorflow.keras.models import load_model as TFload_model
+except Exception:
+    glorot_uniform = _tensorflow_unavailable('glorot_uniform')
+    glorot_normal = _tensorflow_unavailable('glorot_normal')
+    random_uniform = _tensorflow_unavailable('random_uniform')
+    random_normal = _tensorflow_unavailable('random_normal')
+    Activation = _tensorflow_unavailable('Activation')
+    BatchNormalization = _tensorflow_unavailable('BatchNormalization')
+    Conv2D = _tensorflow_unavailable('Conv2D')
+    Dense = _tensorflow_unavailable('Dense')
+    Dropout = _tensorflow_unavailable('Dropout')
+    Flatten = _tensorflow_unavailable('Flatten')
+    MaxPooling2D = _tensorflow_unavailable('MaxPooling2D')
+    clone_model = _tensorflow_unavailable('clone_model')
+    load_model = _tensorflow_unavailable('load_model')
+    model_from_json = _tensorflow_unavailable('model_from_json')
+    save_model = _tensorflow_unavailable('save_model')
+    Sequential = _tensorflow_unavailable('Sequential')
+    Adam = _tensorflow_unavailable('Adam')
+    SeedGenerator = _tensorflow_unavailable('SeedGenerator')
+    ConfigProto = _tensorflow_unavailable('ConfigProto')
+    set_random_seed = _tensorflow_unavailable('set_random_seed')
+    TFSession = _tensorflow_unavailable('TFSession')
+    K = _tensorflow_unavailable('K')
+    TFload_model = _tensorflow_unavailable('TFload_model')
 from tqdm import tqdm
 from uuid import uuid4
 

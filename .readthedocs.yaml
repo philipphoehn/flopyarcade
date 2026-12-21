@@ -6,5 +6,5 @@ build:
     python: "3.11"
   commands:
     - pip install --upgrade pip
-    - pip install sphinx numpy scipy gymnasium matplotlib Pillow numba imageio joblib
+    - pip install sphinx myst-parser numpy scipy gymnasium matplotlib Pillow numba imageio joblib
     - sphinx-build -b html -d $READTHEDOCS_OUTPUT/doctrees docs $READTHEDOCS_OUTPUT/html
