@@ -59,7 +59,7 @@ class WebGLViewer:
     def __init__(self, env, port: int = 8899, host: str = "127.0.0.1",
                  nsteps: int = 200, fps: int = 30,
                  vmin: float = None, vmax: float = None,
-                 zexag: float = 1.0):
+                 zexag: float = 10.0):
         self.env = env
         self.port = port
         self.host = host
@@ -709,8 +709,8 @@ def main():
                         help="Fixed head minimum (match 2D render vmin)")
     parser.add_argument("--vmax", type=float, default=None,
                         help="Fixed head maximum (match 2D render vmax)")
-    parser.add_argument("--zexag", type=float, default=1.0,
-                        help="Vertical exaggeration factor (default 1.0)")
+    parser.add_argument("--zexag", type=float, default=10.0,
+                        help="Vertical exaggeration factor (default 10.0)")
     args = parser.parse_args()
 
     # Try real env, fall back to a simple synthetic env
