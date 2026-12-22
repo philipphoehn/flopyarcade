@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.8.10] - 2026-12-22 - cli-verdict-and-native-log-knobs
+
+### Fixed
+- **CLI win/loss verdict was wrong.** `arcade._finalize_game` prints
+  `'won' if self.env.success else 'lost'`, but nothing in the game-outcome path ever set
+  `success`; it stayed `False` from `env_base.__init__`, so every finished episode was
+  announced as lost. For `1s-d` the documented objective is the particle reaching the
+  EASTERN boundary, the only done-site that does not call `update_reward_on_fail()`.
+  `_check_eastern_boundary` now sets `self.success = True`, and `reset()` clears it per
+  episode so it cannot leak across games. Measured, `1s-d --seedenv 42 --ngames 1`:
+  MODFLOW `lost ... 801 points` -> `won ... 801 points`, greens `lost ... 806` ->
+  `won ... 806`; identical step counts (51), so verdict semantics only.
+- **Native TensorFlow/absl log noise.** `TF_CPP_MIN_LOG_LEVEL=3` and
+  `TF_ENABLE_ONEDNN_OPTS=0` are set at the top of `flopyarcade/__init__.py`, before
+  tensorflow is first imported - the supported mechanism for the TF C++ family
+  (cpu_feature_guard, cuda_dnn/cuda_blas/computation_placer). The absl pre-init WARNING
+  and `cudart_stub` lines come from native code at library load and cannot be silenced
+  from Python.
+
+### Tests
+- `test_convention_golden.py::TestCLIVerdictPredicate` (6 tests) locks the verdict
+  predicate: the eastern-boundary done-site must claim success, and each failure
+  done-site (western/northern/southern/max-steps) must terminate WITHOUT claiming it.
+
 ## [0.8.9] - 2026-12-21 - white-line-anchoring-and-continuous-envtypes
 
 ### Fixed

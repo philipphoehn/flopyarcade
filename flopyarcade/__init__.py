@@ -20,7 +20,7 @@ def _resolve_version():
     try:
         return version('flopyarcade')
     except Exception:
-        return '0.8.9'
+        return '0.8.10'
 
 
 class _Unavailable:
@@ -53,6 +53,15 @@ class _Unavailable:
 
 
 __version__ = _resolve_version()
+
+# Native TensorFlow/absl logging knobs MUST be set before tensorflow is first
+# imported (agent.py pulls it in below). TF_CPP_MIN_LOG_LEVEL=3 suppresses the
+# TF C++ family (cpu_feature_guard, cuda_dnn/cuda_blas/computation_placer on
+# GPU builds). The absl pre-init WARNING and cudart_stub lines are emitted by
+# native code at library load and cannot be silenced from Python (measured).
+import os as _os
+_os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL', '3')
+_os.environ.setdefault('TF_ENABLE_ONEDNN_OPTS', '0')
 
 from os import chdir, remove
 from os.path import dirname, exists, join, realpath

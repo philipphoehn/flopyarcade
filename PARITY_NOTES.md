@@ -255,3 +255,18 @@ changes produces the identical failures), so they pre-date the documentation wor
 - Fast tier: 5 failed / 2667 passed / 2 skipped / 182 deselected; the 5 failures are exactly the
   documented pre-existing `test_solver_parity` set. Zero NEW failures.
 
+
+## 0.8.10 - CLI verdict semantics and native TF log knobs
+
+- Verdict: `arcade._finalize_game` reads `env.success`, which no win path ever set.
+  `_check_eastern_boundary` now sets it and `reset()` clears it per episode.
+  1s-d seed 42: lost/801 -> won/801 (MODFLOW), lost/806 -> won/806 (greens), 51 steps
+  both ways.
+- Physics untouched: head parity (1s-d, 1 step, none-vs-greens) seeds 1/7/42/123 =
+  1.793e-4 / 1.831e-4 / 1.793e-4 / 1.793e-4; steps 6/15(16)/23/17; white line
+  (unique particleY per episode) = 1 in none and greens - identical to 0.8.9.
+- Native logs: `TF_CPP_MIN_LOG_LEVEL=3` / `TF_ENABLE_ONEDNN_OPTS=0` set before the TF
+  import. Reproducer: TF/oneDNN info lines 4 -> 2; the 2 remaining (absl pre-init
+  WARNING, cudart_stub) are native load-time emissions. The cuda_dnn/cuda_blas/
+  computation_placer family does not fire on this CPU-only TF 2.21 build, so its
+  suppression is unverified here.
