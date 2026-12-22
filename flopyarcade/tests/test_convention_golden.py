@@ -527,3 +527,100 @@ class TestNumbaLivePositionConvention:
                 )
         finally:
             env.close()
+
+
+class TestCLIVerdictPredicate:
+    """GAP A (0.8.10): the CLI verdict must equal the episode outcome.
+
+    ``arcade._finalize_game`` prints ``'won' if self.env.success else 'lost'``.
+    Before 0.8.10 nothing in the game-outcome path ever set ``env.success``
+    (only ``ModflowMixin.finalize_simulation`` sets it, and that is a *model
+    run* flag), so ``flopyarcade.play --envtype 1s-d --seedenv 42`` printed
+    "lost" for an episode whose particle had reached the eastern boundary — the
+    documented win condition (see docs/concepts.rst).
+
+    Two invariants are locked here:
+
+    * reaching the eastern boundary sets ``success``;
+    * every *failure* done-site (western/northern/southern boundary, max steps)
+      leaves ``success`` False, so the predicate cannot be trivially flipped.
+    """
+
+    @staticmethod
+    def _bare_env():
+        """Minimal instance carrying only the attributes the checks read."""
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv.__new__(FloPyEnv)
+        env.done = False
+        env.success = False
+        env.timeStep = 0
+        env.maxSteps = 1
+        env.dCol = 1.0
+        env.dRow = 1.0
+        env.extentX = 10.0
+        env.extentY = 10.0
+        # update_reward_on_fail reads these (reward.py); give it a real envtype
+        # and a non-zero penalty so the failure path runs for real.
+        env.ENVTYPE = ENVTYPE
+        env.costQFail = 0.0
+        env.reward = 0.0
+        env.rewardCurrent = 0.0
+        return env
+
+    def test_eastern_boundary_marks_success(self):
+        env = self._bare_env()
+        assert env.success is False
+        assert env._check_eastern_boundary(env.extentX, env.extentX) is True
+        assert env.done is True
+        assert env.success is True, (
+            "eastern boundary is the win condition but env.success stayed False "
+            "-> the CLI prints 'lost' for a won game"
+        )
+
+    # Each failure done-site has its own signature: western takes (x, min_x),
+    # northern takes (y, max_y), southern takes (y, min_y). Return conventions
+    # differ (southern has no explicit return), so the trip is verified through
+    # ``done`` rather than the return value, and each trigger is paired with a
+    # non-triggering coordinate on a fresh instance so the assertion cannot pass
+    # by accident.
+    @pytest.mark.parametrize('check,trigger,calm', [
+        ('_check_western_boundary', (0.0, 0.0), (9.0, 0.0)),
+        ('_check_northern_boundary', (10.0, 10.0), (0.0, 10.0)),
+        ('_check_southern_boundary', (0.0, 0.0), (9.0, 0.0)),
+    ])
+    def test_failure_checks_do_not_claim_success(self, check, trigger, calm):
+        quiet = self._bare_env()
+        getattr(quiet, check)(*calm)
+        assert quiet.done is False, f"{check} triggered on a calm position"
+
+        env = self._bare_env()
+        getattr(env, check)(*trigger)
+        assert env.done is True, f"{check} did not terminate the episode"
+        assert env.success is False, f"{check} reported a win"
+
+    def test_max_steps_is_not_a_win(self):
+        env = self._bare_env()
+        env.timeStep = env.maxSteps
+        env.check_max_steps()
+        assert env.done is True
+        assert env.success is False
+
+    def test_native_tf_log_level_is_set_at_import(self):
+        """GAP B: the TF/absl C++ noise must be silenced at the SOURCE.
+
+        ``flopyarcade/__init__.py`` sets ``TF_CPP_MIN_LOG_LEVEL`` before
+        ``agent.py`` pulls TensorFlow in; setting it any later (as the entry
+        points used to) has no effect because the native library has already
+        been loaded. This is measured, not cosmetic: it removes the
+        ``cpu_feature_guard`` / ``cuda_dnn`` / ``cuda_blas`` /
+        ``computation_placer`` family from stderr.
+        """
+        import os
+
+        import flopyarcade  # noqa: F401  (import side effect sets the knob)
+
+        assert os.environ.get('TF_CPP_MIN_LOG_LEVEL') == '3', (
+            "TF_CPP_MIN_LOG_LEVEL must be exported before tensorflow is first "
+            "imported, otherwise the native C++ log lines escape suppression"
+        )

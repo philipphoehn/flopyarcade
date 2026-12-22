@@ -1190,6 +1190,7 @@ class EnvBaseMixin:
         """
         if x >= max_x - self.dCol:
             self.done = True
+            self.success = True
             return True
         return False
 
@@ -1591,9 +1592,9 @@ class EnvBaseMixin:
 
         - **Windows**: 
             - Install a Fortran compiler, such as MinGW-w64:
-              https://www.mingw-w64.org/
+              http://mingw-w64.org/doku.php
             - Optionally, use Win-builds for additional libraries:
-              https://win-builds.org/
+              http://win-builds.org/doku.php/download_and_installation_from_windows
 
         - **Linux**:
             - Download MODFLOW 6 executables:
@@ -1722,6 +1723,10 @@ class EnvBaseMixin:
         """
         if seed is None:
             seed = getattr(self, '_SEED', None)
+
+        # Per-episode outcome flag: the CLI verdict (arcade._finalize_game) reads
+        # this, so it must not leak across games in one process.
+        self.success = False
 
         initWithSolution = self._get_init_solution(initWithSolution)
 
