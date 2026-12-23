@@ -91,37 +91,6 @@ def _contour_style(n: int = CONTOUR_LEVELS) -> dict:
     return {'n': int(n), 'alpha': float(CONTOUR_ALPHA), 'colors': colors}
 
 
-def _fixed_head_bounds(env):
-    """Fixed head bounds the 2D render colours with, when the env has them.
-
-    ``render.py::_plot_head_array`` plots the head array with
-    ``vmin=self.chd_east, vmax=self.chd_west``. Environments that configure
-    their boundary heads through ``headSpecEast``/``headSpecWest`` instead
-    (e.g. ``1s-d``) carry no chd attributes at all, so that analogous fixed
-    pair is used there.
-
-    Args:
-        env: Environment exposing the boundary head attributes.
-
-    Returns:
-        tuple: ``(vmin, vmax, source)``; ``(None, None, '')`` when absent.
-    """
-    for lo_attr, hi_attr in (('chd_east', 'chd_west'),
-                             ('headSpecEast', 'headSpecWest')):
-        lo = getattr(env, lo_attr, None)
-        hi = getattr(env, hi_attr, None)
-        if lo is None or hi is None:
-            continue
-        try:
-            lo, hi = float(lo), float(hi)
-        except (TypeError, ValueError):
-            continue
-        if lo > hi:
-            lo, hi = hi, lo
-        return lo, hi, '%s=%g/%s=%g' % (lo_attr, lo, hi_attr, hi)
-    return None, None, ''
-
-
 def _marching_squares(z, level: float):
     """Line segments where the field ``z`` crosses ``level``.
 
@@ -227,19 +196,15 @@ class WebGLViewer:
         self.host = host
         self.nsteps = nsteps
         self.fps = fps
-        # EDIT 4: fixed head bounds -- the pair the 2D render colours the head
-        # array with (render.py::_plot_head_array passes vmin=chd_east,
-        # vmax=chd_west). Environments that spell those boundary heads
-        # headSpecEast/headSpecWest instead (e.g. 1s-d) use that analogous
-        # fixed pair; an explicit --vmin/--vmax still wins.
+        # Head colour bounds. render.py pins vmin/vmax on exactly ONE path:
+        # render_envtype_0s_c -> _plot_head_array (vmin=chd_east,
+        # vmax=chd_west). Every other envtype -- '1s-d' included -- renders via
+        # render_envtype_other -> _plot_environment, whose pcolormesh passes no
+        # bounds at all, so matplotlib auto-ranges from the current field.
+        # The viewer therefore auto-ranges by default and honours --vmin/--vmax
+        # only as explicit user overrides.
         self.vmin = vmin
         self.vmax = vmax
-        env_lo, env_hi, bounds_source = _fixed_head_bounds(env)
-        if self.vmin is None:
-            self.vmin = env_lo
-        if self.vmax is None:
-            self.vmax = env_hi
-        self.headBoundsSource = bounds_source or ''
         # D9: Vertical exaggeration
         self.zexag = float(zexag)
         # D5: Try env's colormap first, fall back to built-in
@@ -677,13 +642,19 @@ class WebGLViewer:
                 "totalSteps": self.nsteps,
             }
 
-        # P4: fixed head range when the caller pins one, else derive from data
-        hmin = float(np.nanmin(heads))
-        hmax = float(np.nanmax(heads))
-        if self.vmin is not None:
-            hmin = float(self.vmin)
-        if self.vmax is not None:
-            hmax = float(self.vmax)
+        # P4: default to the current field's own range (what render.py's
+        # _plot_environment pcolormesh does for every envtype but '0s-c');
+        # --vmin/--vmax override it only when the caller passes them.
+        data_min = float(np.nanmin(heads))
+        data_max = float(np.nanmax(heads))
+        hmin = data_min if self.vmin is None else float(self.vmin)
+        hmax = data_max if self.vmax is None else float(self.vmax)
+        if self.vmin is None and self.vmax is None:
+            bounds_source = 'auto(data)'
+        else:
+            bounds_source = 'override(vmin=%s,vmax=%s)' % (
+                'data' if self.vmin is None else float(self.vmin),
+                'data' if self.vmax is None else float(self.vmax))
 
         # D11: grid origin offsets (match 2D render minX/minY)
         minx = float(getattr(self.env, 'minX', 0.0) or 0.0)
@@ -706,7 +677,7 @@ class WebGLViewer:
                        for v in row] for row in heads],
             "headMin": hmin,
             "headMax": hmax,
-            "headBoundsSource": self.headBoundsSource,
+            "headBoundsSource": bounds_source,
             "contours": self._contour_geometry(heads),
             "trajectory": max(paths, key=len) if paths else [],
             "paths": paths,
@@ -765,17 +736,23 @@ class WebGLViewer:
                 'segments': self._contour_segments(z, levels)}
 
     def _contour_segments(self, heads, levels) -> list:
-        """Planar line segments of every contour level.
+        """Independent line segments of every contour level.
+
+        A head field does not produce one curve per level but several
+        *discontiguous* runs (islands plus open arcs cut by the regional
+        gradient). The frontend draws these with ``LineSegments2``, so every
+        entry below is exactly one ``(xa, ya, xb, yb)`` quadruple: one genuine
+        adjacent vertex pair taken from a single marching-squares cell.
+        Nothing is concatenated, so separate runs can never be joined by a
+        straight chord and no run is closed unless the level set really is.
 
         Args:
             heads: Head field shaped ``(nrow, ncol)``.
             levels: Contour level values.
 
         Returns:
-            list: one flat coordinate list per level, each holding planar
-            ``(x, y)`` pairs ``[x0, y0, x1, y1, ...]`` in the frame the
-            frontend maps onto the head surface (``x = minX + j*dx``,
-            ``y = minY + i*dy``).
+            list: one flat coordinate list per level holding planar
+            ``[xa, ya, xb, yb, ...]`` pairs in the surface's own frame.
         """
         z = np.asarray(heads, dtype=np.float64)
         if z.ndim != 2 or z.shape[0] < 2 or z.shape[1] < 2:
@@ -792,12 +769,21 @@ class WebGLViewer:
                 out.append([])
                 continue
             arr = np.asarray(segs, dtype=np.float64).reshape(-1, 4)
-            # Row 0 of the head array is the north edge (largest planar y), the
-            # same convention `_sample_head` and render.py's contour axes use.
-            xs = minx + arr[:, 1] * dx
-            ys = miny + (nrow - 1 - arr[:, 0]) * dy
+            # Planar frame of the head array, identical to the one the surface
+            # mesh uses for cell (row, col): column c -> x = minX + c*dx and
+            # row r -> y = minY + r*dy. Measured, not assumed: the detrended
+            # pumping cone of a stepped 1s-d field sits at row 40 / col 76 for
+            # a well at x=76.74, y=40.45 (direct mapping 0.45 off, the row
+            # mirror 18.55 off), which is also what env_base._calculate_index
+            # does (row = ceil((y + minY) / dRow)). The frontend's worldZOf()
+            # applies the surface's single flip, so pre-flipping here as well
+            # mirrored every contour about the domain's Y midline.
+            xa = minx + arr[:, 1] * dx
+            ya = miny + arr[:, 0] * dy
+            xb = minx + arr[:, 3] * dx
+            yb = miny + arr[:, 2] * dy
             out.append([round(float(v), 3) for v
-                        in np.column_stack((xs, ys)).reshape(-1)])
+                        in np.column_stack((xa, ya, xb, yb)).reshape(-1)])
         return out
 
     # ── Environment stepping ──

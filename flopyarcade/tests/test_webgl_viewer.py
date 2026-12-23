@@ -356,3 +356,134 @@ class TestModuleStructure:
         v = WebGLViewer(env, port=9999)
         assert hasattr(v, 'start')
         assert hasattr(v, 'stop')
+
+
+# ─── Contour overlay geometry (Tasks A/B) ───
+
+class TestContourGeometry:
+    """Regression tests for the contour overlay the 3D viewer drapes.
+
+    A head field does not produce one curve per level but several
+    *discontiguous* runs. The 2D render (render.py::renderContourLines)
+    draws them as separate curves, so the 3D payload must keep them apart:
+    one ``(xa, ya, xb, yb)`` quadruple per genuine adjacent vertex pair, in
+    the surface's own planar frame, so no straight chord can bridge two runs
+    and no contour is mirrored about the domain midline.
+    """
+
+    @staticmethod
+    def _viewer_with(head=None, nrow=10, ncol=10):
+        env = _SyntheticEnv(nrow, ncol)
+        env.reset()
+        if head is not None:
+            env.head = head
+        return WebGLViewer(env, port=9999)
+
+    def test_payload_holds_endpoint_quadruples(self):
+        viewer = self._viewer_with()
+        heads = viewer._current_heads()
+        levels = viewer._contour_levels(heads)
+        segs = viewer._contour_segments(heads, levels)
+        assert len(segs) == len(levels)
+        for flat in segs:
+            assert len(flat) % 4 == 0
+
+    def test_segment_count_matches_marching_squares(self):
+        """One quadruple per marching-squares segment: nothing concatenated."""
+        from flopyarcade.webgl_viewer import _marching_squares
+        viewer = self._viewer_with()
+        heads = viewer._current_heads()
+        levels = viewer._contour_levels(heads)
+        segs = viewer._contour_segments(heads, levels)
+        for lvl, flat in zip(levels, segs):
+            ms = _marching_squares(heads, float(lvl))
+            n_ms = 0 if ms is None else int(len(ms))
+            assert len(flat) == n_ms * 4
+
+    def test_no_segment_exceeds_one_cell_diagonal(self):
+        """No straight chord: every emitted segment stays inside one cell.
+
+        A chord bridging two discontiguous runs would span several cells;
+        a real marching-squares segment never leaves its own cell, so its
+        length is bounded by the cell diagonal (+ rounding slack).
+        """
+        viewer = self._viewer_with()
+        heads = viewer._current_heads()
+        levels = viewer._contour_levels(heads)
+        ex, ey = viewer._extent()
+        diag = float(np.hypot(ex / heads.shape[1], ey / heads.shape[0]))
+        for flat in viewer._contour_segments(heads, levels):
+            arr = np.asarray(flat, dtype=float).reshape(-1, 4)
+            if len(arr) == 0:
+                continue
+            length = np.hypot(arr[:, 2] - arr[:, 0], arr[:, 3] - arr[:, 1])
+            assert length.max() <= diag + 0.01
+
+    def test_contour_rows_follow_surface_mapping(self):
+        """Task A: grid row r must map to planar y = minY + r*dy.
+
+        A strip of high heads at row 0 produces one contour between rows 0
+        and 1. Under the surface's mapping (the frontend's ``worldZOf``
+        applies the single row flip) those crossings sit at y ≈ 0.5*dy,
+        next to minY. Pre-flipping the rows as the 2D contour axes do would
+        park the same crossings at y ≈ (nrow-1.5)*dy, mirroring every
+        contour to the far side of the domain.
+        """
+        nrow = ncol = 6
+        head = np.zeros((nrow, ncol))
+        head[0, :] = 10.0
+        viewer = self._viewer_with(head=head, nrow=nrow, ncol=ncol)
+        heads = viewer._current_heads()
+        segs = viewer._contour_segments(heads, [5.0])[0]
+        arr = np.asarray(segs, dtype=float).reshape(-1, 4)
+        assert len(arr) > 0
+        dy = viewer._extent()[1] / nrow
+        ys = np.concatenate([arr[:, 1], arr[:, 3]])
+        assert ys.min() >= -1e-6
+        assert ys.max() <= dy + 1e-6
+
+
+# ─── Head colour bounds (Task D) ───
+
+class TestHeadBounds:
+    """render.py pins vmin/vmax on exactly one path: render_envtype_0s_c ->
+    _plot_head_array (vmin=chd_east, vmax=chd_west). Every other envtype,
+    '1s-d' included, renders through render_envtype_other ->
+    _plot_environment, whose pcolormesh passes no bounds at all, i.e.
+    matplotlib auto-ranges from the current field. The 3D viewer must match
+    that: auto-range by default, --vmin/--vmax only as explicit overrides.
+    """
+
+    def test_default_autoranges_from_current_field(self):
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        data = viewer._make_frame_data()
+        flat = [v for row in data['heads'] for v in row]
+        assert abs(data['headMin'] - min(flat)) < 1e-3
+        assert abs(data['headMax'] - max(flat)) < 1e-3
+        assert data['headBoundsSource'] == 'auto(data)'
+
+    def test_explicit_vmin_vmax_are_overrides(self):
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999, vmin=10.0, vmax=20.0)
+        data = viewer._make_frame_data()
+        assert data['headMin'] == 10.0
+        assert data['headMax'] == 20.0
+        assert data['headBoundsSource'].startswith('override')
+
+    def test_env_boundary_heads_do_not_pin_bounds_by_default(self):
+        """Regression: 1s-d carries headSpecEast=56/headSpecWest=60 and the
+        viewer used to force that pair without --vmin/--vmax, even though
+        the 2D render auto-ranges for that envtype."""
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        env.headSpecEast = 56.0
+        env.headSpecWest = 60.0
+        viewer = WebGLViewer(env, port=9999)
+        data = viewer._make_frame_data()
+        flat = [v for row in data['heads'] for v in row]
+        assert abs(data['headMin'] - min(flat)) < 1e-3
+        assert abs(data['headMax'] - max(flat)) < 1e-3
+        assert data['headBoundsSource'] == 'auto(data)'
