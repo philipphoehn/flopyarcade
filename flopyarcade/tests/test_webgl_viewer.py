@@ -6,7 +6,9 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from flopyarcade.webgl_viewer import WebGLViewer, _SyntheticEnv, _build_colormap
+from flopyarcade.webgl_viewer import (WebGLViewer, _SyntheticEnv,
+                                      _build_colormap, _normalize_solver,
+                                      SOLVER_ENV_KWARG, SOLVER_MODES)
 
 
 # ─── Colormap ───
@@ -487,3 +489,174 @@ class TestHeadBounds:
         assert abs(data['headMin'] - min(flat)) < 1e-3
         assert abs(data['headMax'] - max(flat)) < 1e-3
         assert data['headBoundsSource'] == 'auto(data)'
+
+
+# ─── Surface drape frame (well casing + protection zone) ───
+
+class TestSurfaceDrapeFrame:
+    """On-surface geometry must sample the frame the surface mesh uses.
+
+    The head surface, its contour overlay and ``worldZOf()`` all place grid
+    row ``i`` at planar ``y = minY + i * dy``. The trajectory sampler mirrors
+    that row, so a marker anchored with it lands on the head of the OPPOSITE
+    side of the domain -- which is exactly why the casing floated above or
+    sank into the rendered surface. A field whose rows are unique separates
+    the two conventions without depending on any solver output.
+    """
+
+    @staticmethod
+    def _row_indexed_env(nrow=8, ncol=8):
+        """Env whose head equals its own row index, so rows are distinguishable."""
+        env = _SyntheticEnv(nrow, ncol)
+        env.reset()
+        env.head = np.repeat(np.arange(nrow, dtype=float)[:, None], ncol,
+                             axis=1)
+        return env
+
+    def _dy(self, viewer):
+        nrow, _ = viewer._grid_dims()
+        _, ey = viewer._extent()
+        return ey / nrow
+
+    def test_surface_sampler_uses_mesh_row_convention(self):
+        env = self._row_indexed_env(6, 6)
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        nrow, ncol = viewer._grid_dims()
+        dx = viewer._extent()[0] / ncol
+        dy = self._dy(viewer)
+        for i in (0, 1, 3, nrow - 2):
+            for j in (0, 2, ncol - 1):
+                got = viewer._surface_head(j * dx, i * dy, heads)
+                assert got is not None
+                assert abs(got - float(heads[i, j])) < 1e-9
+
+    def test_trajectory_sampler_still_mirrors_rows(self):
+        """Guards the untouched default: the mirrored convention must not move."""
+        env = self._row_indexed_env(6, 6)
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        nrow, ncol = viewer._grid_dims()
+        dx = viewer._extent()[0] / ncol
+        dy = self._dy(viewer)
+        for i in (0, 2, nrow - 1):
+            got = viewer._sample_head(0 * dx, i * dy, heads)
+            assert got is not None
+            assert abs(got - float(heads[nrow - 1 - i, 0])) < 1e-9
+
+    def test_conventions_disagree_away_from_midline(self):
+        """Regression: the two samplers must differ off the Y midline."""
+        env = self._row_indexed_env(6, 6)
+        viewer = WebGLViewer(env, port=9999)
+        heads = viewer._current_heads()
+        dy = self._dy(viewer)
+        surf = viewer._surface_head(0.0, 4.0 * dy, heads)
+        mirr = viewer._sample_head(0.0, 4.0 * dy, heads)
+        assert abs(surf - mirr) > 1.0
+
+    def test_surface_y_applies_mesh_vertical_transform(self):
+        env = self._row_indexed_env(6, 6)
+        viewer = WebGLViewer(env, port=9999, zexag=10.0)
+        _, zbot = viewer._z_bounds()
+        for h in (0.0, 1.0, 5.0, 12.0):
+            assert abs(viewer._surface_y(h) - (zbot + (h - zbot) * 10.0)) < 1e-9
+
+    def test_well_record_and_zone_carry_surface_heights(self):
+        env = self._row_indexed_env(8, 8)
+        viewer = WebGLViewer(env, port=9999, zexag=10.0)
+        _, zbot = viewer._z_bounds()
+        data = viewer._make_frame_data()
+
+        well = data['wells'][0]
+        expected_h = viewer._surface_head(well['x'], well['y'])
+        assert abs(well['h'] - expected_h) < 1e-9
+        expected_y = zbot + (expected_h - zbot) * 10.0
+        assert abs(well['surfaceY'] - expected_y) < 1e-9
+
+        circles = data['protectionZone']['circles']
+        assert circles, 'synthetic env exposes one well, so one zone is expected'
+        for c in circles:
+            assert 'surfaceY' in c
+            assert abs(c['surfaceY'] -
+                       (zbot + (expected_h - zbot) * 10.0)) < 1e-9
+
+
+# ─── Solver toggle ───
+
+class TestSolverToggle:
+    """The viewer must report which solver is live and rebuild on a switch."""
+
+    def test_normalize_solver_aliases(self):
+        assert _normalize_solver(None) == 'modflow'
+        assert _normalize_solver('modflow') == 'modflow'
+        assert _normalize_solver('mf2005') == 'modflow'
+        assert _normalize_solver('GREENS') == 'surrogate'
+        assert _normalize_solver('surrogate') == 'surrogate'
+        # Unknown labels degrade to the default instead of failing a request.
+        assert _normalize_solver('not-a-solver') == 'modflow'
+
+    def test_env_kwarg_mapping_covers_every_mode(self):
+        assert SOLVER_ENV_KWARG == {'modflow': 'none', 'surrogate': 'greens'}
+        assert tuple(SOLVER_MODES) == ('modflow', 'surrogate')
+
+    def test_payload_reports_active_solver(self):
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        data = viewer._make_frame_data()
+        assert data['solver'] == 'modflow'
+        assert data['solverModes'] == ['modflow', 'surrogate']
+        # No factory means the toggle must announce itself as unavailable.
+        assert data['solverSwitchable'] is False
+
+    def test_switch_without_factory_is_refused_without_side_effects(self):
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        res = viewer.set_solver('surrogate')
+        assert res['ok'] is False
+        assert res['changed'] is False
+        assert viewer.solver_mode == 'modflow'
+        assert viewer.env is env
+
+    def test_factory_rebuilds_env_and_resets_step_state(self):
+        calls = []
+
+        def factory(**kwargs):
+            calls.append(kwargs)
+            fresh = _SyntheticEnv(8, 8)
+            fresh.reset()
+            return fresh
+
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999, env_factory=factory)
+        viewer._state['step'] = 7
+        viewer._state['cumReward'] = 3.5
+
+        res = viewer.set_solver('greens')
+        assert res['ok'] is True and res['changed'] is True
+        assert viewer.solver_mode == 'surrogate'
+        assert calls and calls[0]['surrogate'] == 'greens'
+        assert viewer.env is not env
+        # Recreating the env restarts the animation clock.
+        assert viewer._state['step'] == 0
+        assert viewer._state['cumReward'] == 0.0
+
+        # An idempotent request must not rebuild a second environment.
+        again = viewer.set_solver('surrogate')
+        assert again['changed'] is False
+        assert len(calls) == 1
+
+    def test_failed_build_keeps_active_solver(self):
+        def boom(**kwargs):
+            raise RuntimeError('greens table missing')
+
+        env = _SyntheticEnv(8, 8)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999, env_factory=boom)
+        res = viewer.set_solver('surrogate')
+        assert res['ok'] is False
+        assert res['changed'] is False
+        assert viewer.solver_mode == 'modflow'
+        assert viewer.env is env

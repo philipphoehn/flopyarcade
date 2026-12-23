@@ -45,6 +45,22 @@
   }
   #legend-labels { position: fixed; right: 44px; top: 50%; transform: translateY(-50%); z-index: 10; color: #ffffff88; font-size: 11px; text-align: right; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
   #controls-hint { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); color: #ffffff44; font-size: 11px; pointer-events: none; z-index: 10; }
+  #solver-panel {
+    position: fixed; top: 50%; left: 14px; transform: translateY(-50%);
+    display: flex; flex-direction: column; gap: 6px; z-index: 10;
+    background: #111122cc; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid #00ffcc22;
+  }
+  #solver-panel .solver-title { color: #ffffffaa; font-size: 11px; letter-spacing: 1px; }
+  #solver-panel button {
+    background: #00ffcc11; color: #00ffcc; border: 1px solid #00ffcc44;
+    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px;
+    transition: all 0.2s; text-align: left;
+  }
+  #solver-panel button:hover { background: #00ffcc33; }
+  #solver-panel button.active { background: #00ffcc55; border-color: #00ffccaa; }
+  #solver-panel button:disabled { opacity: 0.35; cursor: not-allowed; }
+  #solver-note { color: #ffffff55; font-size: 10px; max-width: 120px; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -61,6 +77,12 @@
   <button id="btn-pause">&#9646;&#9646; Pause</button>
   <button id="btn-step">&#9197; Step</button>
   <label>Speed <input type="range" id="speed-slider" min="0.25" max="4" step="0.25" value="1"><span id="speed-val">1x</span></label>
+</div>
+<div id="solver-panel">
+  <span class="solver-title">SOLVER</span>
+  <button id="btn-solver-surrogate" title="Greens-function surrogate solver">Surrogate</button>
+  <button id="btn-solver-modflow" title="MODFLOW + MODPATH solver" class="active">MODFLOW</button>
+  <span id="solver-note"></span>
 </div>
 <div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom &middot; Space: play/pause &middot; . : step</div>
 <canvas id="canvas"></canvas>
@@ -105,6 +127,10 @@ let oy = 0;      // world-z offset applied to every planar y
 let cellSize = 1.0;
 // Grid frame of the head array, refreshed each frame by updateSurface().
 let sMinX = 0, sMinY = 0, sDX = 1, sDY = 1, sNROW = 1;
+let sNCol = 1;        // grid columns of the current head field
+let sHeads = null;    // current head field, indexed [row][col]
+let sZBot = 0;        // zBot of the current field (draping needs it)
+let sZExag = 1;       // vertical exaggeration of the current field
 // Planar -> world helpers that use the surface's own mapping verbatim.
 // Surface writes cell (i, j) to world (x = j*dx + ox, z = (nrow-1-i)*dy + oy), and the
 // head array's first index tracks planar y from the south (row 0 = minY), so an overlay
@@ -237,22 +263,43 @@ for (let i = 0; i < MAX_WELLS; i++) {
   wellMeshes.push(well);
 }
 
-// Protection zone: a filled, translucent disc lying exactly on the head field
-// at the well's head height (EDIT 3b). A torus only outlined the zone, while
-// the 2D render fills it, so the 3D viewer fills it too. One unit-radius disc
-// geometry is shared and scaled per frame, like the well cylinders.
+// Protection zone: a filled, translucent disc DRAPED onto the head field
+// (TASK 1). The old flat CircleGeometry could only sit at the zone centre's
+// head height, so at zExaggeration = 10 its rim floated above the surface on
+// the rising side and sank into it on the falling side. The disc is now a
+// radial grid whose vertices are rebuilt every frame in world space, each one
+// lifted onto the rendered surface by drapeYAt().
 const MAX_RINGS = 8;
-const discGeo = new THREE.CircleGeometry(1, 96);
+const ZONE_RINGS = 10;   // radial subdivisions
+const ZONE_SEGS = 64;    // angular subdivisions
+function makeZoneGeometry() {
+  const geo = new THREE.BufferGeometry();
+  const verts = (ZONE_RINGS + 1) * (ZONE_SEGS + 1);
+  geo.setAttribute('position',
+                  new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
+  const idx = [];
+  for (let r = 0; r < ZONE_RINGS; r++) {
+    for (let s = 0; s < ZONE_SEGS; s++) {
+      const a = r * (ZONE_SEGS + 1) + s;
+      const b = a + ZONE_SEGS + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  geo.setIndex(idx);
+  return geo;
+}
 const ringMeshes = [];
 for (let i = 0; i < MAX_RINGS; i++) {
   const ring = new THREE.Mesh(
-    discGeo,
+    makeZoneGeometry(),
     new THREE.MeshBasicMaterial({
       color: 0x00ffcc, transparent: true, opacity: 0.35,
       side: THREE.DoubleSide, depthWrite: false
     })
   );
-  ring.rotation.x = -Math.PI / 2;
+  // World-space positions change every frame, so a cached bounding sphere
+  // would cull the disc at the wrong time.
+  ring.frustumCulled = false;
   ring.visible = false;
   scene.add(ring);
   ringMeshes.push(ring);
@@ -270,6 +317,50 @@ function worldPerPixel() {
 // Same vertical transform the surface uses: head -> world y
 function headY(h, zBot, zExag) {
   return zBot + (h - zBot) * zExag;
+}
+
+// ─── On-surface draping (TASK 1) ───
+// The surface mesh places grid cell (row i, col j) at world
+// (j*dx + ox, zBot + (h - zBot)*zExag, (nrow - 1 - i)*dy + oy). Anything
+// drawn ON the field has to land on that same triangulated surface, or at
+// zExaggeration = 10 it visibly floats above or sinks into it. This samples
+// the live head field in the mesh's own planar frame -- row i ->
+// y = minY + i*dy, the convention the backend's _surface_head uses -- and
+// interpolates across the mesh's OWN triangle split, not a bilinear fit:
+// the cell is cut from (row+1,col) to (row,col+1), so bilinear straddles
+// that diagonal and lifts the marker off the rendered triangles.
+function _gridHead(i, j, fallback) {
+  if (!sHeads || i < 0 || j < 0 || i >= sNROW || j >= sNCol) return fallback;
+  const row = sHeads[i];
+  if (!row) return fallback;
+  const v = row[j];
+  return isNum(v) ? v : fallback;
+}
+
+// Head value of the rendered surface at planar coordinates (px, py).
+function surfaceHeadAt(px, py, fallback) {
+  if (!sHeads || !isNum(px) || !isNum(py)) return null;
+  const fc = (px - sMinX) / sDX;
+  const fr = (py - sMinY) / sDY;
+  if (!isNum(fc) || !isNum(fr)) return null;
+  const i = Math.min(Math.max(Math.floor(fr), 0, sNROW - 1) - 1, sNROW - 2);
+  const j = Math.min(Math.max(Math.floor(fc), 0, sNCol - 1) - 1, sNCol - 2);
+  const u = Math.min(Math.max(fc - j, 0), 1);   // fraction toward col j+1
+  const v = Math.min(Math.max(fr - i, 0), 1);   // fraction toward row i+1
+  const A = _gridHead(i, j, fallback);         // (u=0, v=0)
+  const B = _gridHead(i + 1, j, fallback);     // (u=0, v=1)
+  const C = _gridHead(i, j + 1, fallback);     // (u=1, v=0)
+  const D = _gridHead(i + 1, j + 1, fallback); // (u=1, v=1)
+  if (![A, B, C, D].every(isNum)) return null;
+  if (u + v <= 1) return (1 - u - v) * A + u * C + v * B;  // triangle A,B,C
+  const cu = 1 - u, cv = 1 - v;
+  return u * D + cu * B + cv * C;                          // triangle C,B,D
+}
+
+// World height of the rendered surface at planar coordinates (px, py).
+function drapeYAt(px, py, zBot, zExag, fallback) {
+  const h = surfaceHeadAt(px, py, fallback);
+  return isNum(h) ? headY(h, zBot, zExag) : null;
 }
 
 // Distinct hues so overlapping particle trails stay separable
@@ -398,6 +489,9 @@ function updateSurface(data) {
   oy = (minY || 0) - extentY / 2;
   cellSize = data.cellSize || (dx + dy) / 2;
   sMinX = minX || 0; sMinY = minY || 0; sDX = dx; sDY = dy; sNROW = nrow;
+  // Frame the on-surface draping helpers need: the live head field and the
+  // vertical transform the mesh applies to it (TASK 1).
+  sNCol = ncol; sHeads = heads; sZBot = zBot; sZExag = zExag;
   if (!fitted) fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag);
   const posAttr = surfaceGeo.attributes.position;
   const colAttr = surfaceGeo.attributes.color;
@@ -522,10 +616,17 @@ function updateSurface(data) {
     const cap = (zone && isNum(zone.r)) ? Math.max(zone.r * 0.5, wxpp) : Infinity;
     const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
     const height = Math.max(cellSize * 4.0, wxpp * 8.0);
-    // EDIT 3a: keep the top at the previous maximum extent (surfaceY +
-    // height) but push the bottom below the head field, so the casing
-    // pierces the surface instead of merely resting on it.
-    const surfaceY = headY(h, zBot, zExag);
+    // TASK 1: the casing's contact point is the rendered surface height at
+    // the well's planar location -- the same triangulated drape the zone disc
+    // uses -- not a flat height. The backend publishes surfaceY as a
+    // cross-check; the mesh sampler wins so both agree pixel for pixel.
+    const draped = drapeYAt(w.x, w.y, zBot, zExag, h);
+    const contactY = isNum(draped) ? draped
+      : (isNum(w.surfaceY) ? w.surfaceY : headY(h, zBot, zExag));
+    // Keep the top at the previous maximum extent (contactY + height) but
+    // push the bottom below the local surface head, so the casing pierces
+    // the field instead of merely resting on it.
+    const surfaceY = contactY;
     const pierce = Math.max(height, cellSize * 2.0);
     const total = height + pierce;
     m.position.set(worldXOf(w.x), surfaceY + (height - pierce) / 2, worldZOf(w.y));
@@ -540,17 +641,35 @@ function updateSurface(data) {
   // Legend (D7: only set if not yet cached)
   if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
 
-  // ─── Protection zone: flat-lying tori with a real tube thickness ───
+  // ─── Protection zone: translucent disc draped onto the head field ───
+  // Every vertex is placed in world space and lifted onto the rendered
+  // surface, so the disc follows the curved field instead of resting on the
+  // zone centre's single head height (TASK 1).
   for (let i = 0; i < MAX_RINGS; i++) {
     const ring = ringMeshes[i];
     if (i >= circles.length) { if (ring.visible) ring.visible = false; continue; }
     const c = circles[i];
     const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
-    const h = isNum(c.h) ? c.h : headMax;
-    // EDIT 3b: the disc sits exactly on the head field (no floating tube
-    // offset) and is scaled to the zone radius.
-    ring.position.set(worldXOf(c.cx), headY(h, zBot, zExag), worldZOf(c.cy));
-    ring.scale.set(radius, radius, 1);
+    const fallback = isNum(c.h) ? c.h : headMax;
+    // Zero lift: the disc must end ON the field, not hover above it.
+    const lift = Math.min(cellSize * 0.02, worldPerPixel() * 0.25);
+    const posAttr = ring.geometry.attributes.position;
+    for (let r = 0; r <= ZONE_RINGS; r++) {
+      const rad = (radius * r) / ZONE_RINGS;
+      for (let s = 0; s <= ZONE_SEGS; s++) {
+        const ang = (2 * Math.PI * s) / ZONE_SEGS;
+        const px = c.cx + rad * Math.cos(ang);
+        const py = c.cy + rad * Math.sin(ang);
+        const draped = drapeYAt(px, py, zBot, zExag, fallback);
+        const y = (isNum(draped) ? draped : headY(fallback, zBot, zExag)) + lift;
+        const o = (r * (ZONE_SEGS + 1) + s) * 3;
+        posAttr.array[o] = worldXOf(px);
+        posAttr.array[o + 1] = y;
+        posAttr.array[o + 2] = worldZOf(py);
+      }
+    }
+    posAttr.needsUpdate = true;
+    ring.geometry.computeBoundingSphere();
     ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
     ring.visible = true;
   }
@@ -595,6 +714,7 @@ async function fetchFrame() {
     }
 
     updateSurface(data);
+    syncSolverUI(data);
     document.getElementById('status').textContent = '';
   } catch (e) {
     document.getElementById('status').textContent = '\u26A0 ' + e.message;
@@ -649,6 +769,60 @@ slider.oninput = () => {
   sendCmd('/api/speed', { speed: s });
   pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
 };
+
+// ─── Left-side solver toggle (TASK 2) ───
+// A live MODFLOW/MODPATH field cannot be hot-swapped, so the backend rebuilds
+// the whole environment on a switch. Button state is therefore driven from the
+// payload's own ``solver`` field instead of being assumed locally.
+let solverPending = false;
+
+function syncSolverUI(data) {
+  const modes = data.solverModes || ['modflow', 'surrogate'];
+  const active = data.solver || 'modflow';
+  const switchable = data.solverSwitchable !== false;
+  for (const mode of modes) {
+    const btn = document.getElementById('btn-solver-' + mode);
+    if (!btn) continue;
+    btn.classList.toggle('active', mode === active);
+    btn.disabled = solverPending || !switchable;
+  }
+  const note = document.getElementById('solver-note');
+  if (note) {
+    note.textContent = switchable ? (data.solverNote || '')
+      : 'Solver switching unavailable (no real env).';
+  }
+}
+
+async function setSolver(mode) {
+  if (solverPending) return;
+  solverPending = true;
+  document.getElementById('status').textContent = '\u26A0 switching solver...';
+  try {
+    const res = await fetch('/api/solver', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: mode })
+    });
+    const out = await res.json();
+    if (!res.ok || !out.ok) {
+      document.getElementById('status').textContent =
+        '\u26A0 solver switch failed'
+        + (out && out.error ? ': ' + out.error : ' (HTTP ' + res.status + ')');
+    }
+    // The environment was rebuilt, so the frame and step state are new.
+    await fetchFrame();
+    syncPoll();
+  } catch (e) {
+    document.getElementById('status').textContent = '\u26A0 ' + e.message;
+  } finally {
+    solverPending = false;
+  }
+}
+
+document.getElementById('btn-solver-surrogate').onclick =
+  () => setSolver('surrogate');
+document.getElementById('btn-solver-modflow').onclick =
+  () => setSolver('modflow');
 
 // Keyboard shortcuts
 window.addEventListener('keydown', (e) => {
