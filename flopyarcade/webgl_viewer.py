@@ -26,6 +26,7 @@ import threading
 import time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Optional
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
@@ -184,14 +185,61 @@ def _marching_squares(z, level: float):
 
 
 
+# ── Solver selection ──
+#
+# 'modflow' runs the standard MODFLOW + MODPATH pipeline; 'surrogate' rebuilds
+# the environment with FloPyEnv(surrogate='greens'), i.e. the pre-computed
+# Green's-function table plus RK4 Darcy advection from flopyarcade.surrogates.
+# A live MODFLOW/MODPATH workspace cannot be hot-swapped in place, so a switch
+# recreates the environment and restarts the animation clock.
+SOLVER_MODES = ('modflow', 'surrogate')
+SOLVER_ENV_KWARG = {'modflow': 'none', 'surrogate': 'greens'}
+SOLVER_SWITCH_NOTE = (
+    'Switching solver recreates the environment and resets the step state; a '
+    'live MODFLOW head field cannot be hot-swapped without leaking solver '
+    'state.')
+
+_SOLVER_ALIASES = {'modflow': 'modflow', 'mf': 'modflow', 'mf2005': 'modflow',
+                   'mf6': 'modflow', 'none': 'modflow', 'default': 'modflow',
+                   'surrogate': 'surrogate', 'surrogates': 'surrogate',
+                   'greens': 'surrogate'}
+
+
+def _normalize_solver(mode) -> str:
+    """Map a user-supplied solver label onto a canonical ``SOLVER_MODES`` entry.
+
+    Args:
+        mode: ``None``, a canonical mode, or a supported alias such as
+            ``'greens'``, ``'mf2005'``, ``'mf'``, ``'none'`` or ``'default'``.
+
+    Returns:
+        str: ``'modflow'`` or ``'surrogate'``. Unknown labels fall back to the
+        default MODFLOW pipeline instead of failing a live request.
+    """
+    if mode is None:
+        return 'modflow'
+    return _SOLVER_ALIASES.get(str(mode).strip().lower(), 'modflow')
+
+
 class WebGLViewer:
     """Serves the 3D WebGL viewer with a JSON data API."""
 
     def __init__(self, env, port: int = 8899, host: str = "127.0.0.1",
                  nsteps: int = 200, fps: int = 30,
                  vmin: float = None, vmax: float = None,
-                 zexag: float = 10.0):
+                 zexag: float = 10.0,
+                 env_factory=None, env_kwargs: Optional[dict] = None,
+                 solver: str = "modflow"):
         self.env = env
+        # ── solver selection ──
+        # 'modflow' is the default MODFLOW+MODPATH pipeline; 'surrogate'
+        # rebuilds the env with FloPyEnv(surrogate='greens'). A live head
+        # field cannot be hot-swapped without leaking MODFLOW/MODPATH state,
+        # so the switch recreates the env and resets the animation state;
+        # ``solverNote`` in the payload states that to the UI.
+        self.solver_mode = _normalize_solver(solver)
+        self._env_factory = env_factory
+        self._env_kwargs = dict(env_kwargs or {})
         self.port = port
         self.host = host
         self.nsteps = nsteps
@@ -319,8 +367,26 @@ class WebGLViewer:
         """True when an axis container holds one sub-history per particle."""
         return cls._is_seq_like(x_items[0]) and cls._is_seq_like(y_items[0])
 
-    def _sample_head(self, x, y, heads=None):
-        """Bilinear sample of the head field at plan coordinates (x, y)."""
+    def _sample_head(self, x, y, heads=None, mirror: bool = True):
+        """Bilinear sample of the head field at plan coordinates (x, y).
+
+        ``mirror=True`` (the default) keeps the row convention the particle
+        trajectories have always used, ``row = nrow - 1 - (y - minY) / dy``.
+        The head surface, its contour overlay and every planar coordinate in
+        the payload instead place grid row ``i`` at ``y = minY + i * dy``;
+        :meth:`_surface_head` is the sampler that matches that mapping.
+
+        Args:
+            x (float): Planar x of the sample point.
+            y (float): Planar y of the sample point.
+            heads: Head field shaped ``(nrow, ncol)``; read from the current
+                field when omitted.
+            mirror (bool): Mirror the row index (trajectory convention) or
+                use the surface's own ``row = (y - minY) / dy``.
+
+        Returns:
+            float or None: Bilinear head value, or ``None`` without a field.
+        """
         arr = heads if heads is not None else self._current_heads()
         if arr is None:
             return None
@@ -334,8 +400,11 @@ class WebGLViewer:
         minx = float(getattr(self.env, 'minX', 0.0) or 0.0)
         miny = float(getattr(self.env, 'minY', 0.0) or 0.0)
         jf = float(np.clip((float(x) - minx) / max(dx, 1e-9), 0, max(ncol - 1, 0)))
-        ir = float(np.clip(nrow - 1 - (float(y) - miny) / max(dy, 1e-9),
-                            0, max(nrow - 1, 0)))
+        if mirror:
+            fr = nrow - 1 - (float(y) - miny) / max(dy, 1e-9)
+        else:
+            fr = (float(y) - miny) / max(dy, 1e-9)
+        ir = float(np.clip(fr, 0, max(nrow - 1, 0)))
         j0 = int(math.floor(jf))
         i0 = int(math.floor(ir))
         j1 = min(j0 + 1, max(ncol - 1, 0))
@@ -357,6 +426,54 @@ class WebGLViewer:
         if wsum <= 0.0:
             return float(np.nanmean(corners[good]))
         return float(np.dot(corners[good], weights[good]) / wsum)
+
+    def _surface_head(self, x, y, heads=None):
+        """Head sampled with the head surface's own planar mapping.
+
+        The surface mesh, the contour overlay and every planar coordinate in
+        the payload place grid row ``i`` at ``y = minY + i * dy`` and column
+        ``j`` at ``x = minX + j * dx``. Measured on the live 1s-d field: the
+        detrended pumping cone of a well at wellX=66.37 / wellY=79.56 sits at
+        row 79 / col 66, so the array's rows track planar y directly. The
+        trajectory sampler mirrors that row, which would anchor a marker to a
+        head from the opposite side of the domain -- the concrete reason a
+        casing floats above or sinks into the rendered surface. Anything drawn
+        ON the surface (well casing, protection-zone disc) samples here.
+
+        Args:
+            x (float): Planar x of the sample point.
+            y (float): Planar y of the sample point.
+            heads: Head field shaped ``(nrow, ncol)``; read from the current
+                field when omitted.
+
+        Returns:
+            float or None: Bilinear head value, or ``None`` without a field.
+        """
+        return self._sample_head(x, y, heads, mirror=False)
+
+    def _surface_y(self, head, fallback_head=None) -> float:
+        """World height of a head value under the surface's vertical transform.
+
+        Args:
+            head: Head value to lift.
+            fallback_head: Head used when ``head`` is not a finite number.
+
+        Returns:
+            float: ``zBot + (head - zBot) * zExaggeration`` -- exactly the
+            transform the surface mesh applies per vertex, so an overlay
+            placed here rests on the mesh instead of floating over it.
+        """
+        _, zbot = self._z_bounds()
+        try:
+            h = float(head)
+            if not math.isfinite(h):
+                raise ValueError
+        except (TypeError, ValueError):
+            try:
+                h = float(fallback_head if fallback_head is not None else zbot)
+            except (TypeError, ValueError):
+                h = zbot
+        return zbot + (h - zbot) * self.zexag
 
     # ── particle paths ──
 
@@ -509,9 +626,14 @@ class WebGLViewer:
             qf = float(q if q is not None else 0.0)
         except (TypeError, ValueError):
             qf = 0.0
-        h = self._sample_head(xf, yf, heads)
-        return {'x': xf, 'y': yf, 'z': zf,
-                'h': h if h is not None else zf,
+        # The casing and its zone are drawn ON the head surface, so their
+        # contact head comes from the surface's own planar mapping; the
+        # trajectory sampler mirrors the row and would place the marker on the
+        # opposite side of the domain.
+        h = self._surface_head(xf, yf, heads)
+        hh = h if h is not None else zf
+        return {'x': xf, 'y': yf, 'z': zf, 'h': hh,
+                'surfaceY': self._surface_y(hh, zf),
                 'q': qf, 'name': str(name or '')}
 
     def _current_wells(self, heads=None) -> list:
@@ -592,8 +714,13 @@ class WebGLViewer:
         for w in self._current_wells():
             r = hr if str(w.get('name', '')).startswith('hw') else wr
             if r > 0.0:
+                # ``surfaceY`` is the head surface height at this well's planar
+                # location under the same transform the mesh uses, so the zone
+                # disc drapes onto the field instead of sitting at a fixed z.
                 circles.append({'cx': w['x'], 'cy': w['y'], 'r': r,
-                                'h': w.get('h'), 'q': w.get('q', 0.0),
+                                'h': w.get('h'),
+                                'surfaceY': w.get('surfaceY'),
+                                'q': w.get('q', 0.0),
                                 'name': w.get('name', '')})
         if circles:
             return {'type': 'circles', 'circles': circles}
@@ -686,6 +813,10 @@ class WebGLViewer:
             "reward": self._state.get("reward", 0.0),
             "cumReward": self._state.get("cumReward", 0.0),
             "protectionZone": self._protection_zone(),
+            "solver": self.solver_mode,
+            "solverModes": list(SOLVER_MODES),
+            "solverSwitchable": self._env_factory is not None,
+            "solverNote": SOLVER_SWITCH_NOTE,
             "step": self._state["step"],
             "totalSteps": self.nsteps,
         }
@@ -786,6 +917,57 @@ class WebGLViewer:
                         in np.column_stack((xa, ya, xb, yb)).reshape(-1)])
         return out
 
+    # ── Solver selection ──
+
+    def set_solver(self, mode) -> dict:
+        """Rebuild the environment for ``mode`` and reset the animation state.
+
+        A head field produced by MODFLOW cannot be swapped for a surrogate
+        field (or back) while the MODFLOW/MODPATH workspace stays live, so the
+        switch is whole-environment: a fresh env is built through
+        ``env_factory``, the previous one is dropped, and the step clock
+        restarts at zero. The UI is told this through ``solverNote``.
+
+        Args:
+            mode: Requested solver; a canonical mode or a supported alias (see
+                :func:`_normalize_solver`).
+
+        Returns:
+            dict: ``{'ok', 'solver', 'changed', 'note'}`` on success, or
+            ``{'ok': False, 'solver', 'changed': False, 'error'}`` when no
+            environment factory exists or the build fails. The active solver
+            is left untouched on failure.
+        """
+        target = _normalize_solver(mode)
+        with self._lock:
+            if target == self.solver_mode:
+                return {'ok': True, 'solver': self.solver_mode,
+                        'changed': False, 'note': SOLVER_SWITCH_NOTE}
+            if self._env_factory is None:
+                return {'ok': False, 'solver': self.solver_mode,
+                        'changed': False,
+                        'error': 'solver switch unavailable: this viewer runs '
+                                 'without an environment factory'}
+            kwargs = dict(self._env_kwargs)
+            kwargs['surrogate'] = SOLVER_ENV_KWARG[target]
+            try:
+                new_env = self._env_factory(**kwargs)
+            except Exception as exc:  # keep the live field on a failed swap
+                self._state['error'] = 'solver %s unavailable: %s' % (target, exc)
+                return {'ok': False, 'solver': self.solver_mode,
+                        'changed': False, 'error': str(exc)}
+            self.env = new_env
+            _cm = getattr(new_env, 'colormap', None)
+            if _cm is not None and len(_cm) >= 2:
+                self.colormap = [[round(float(v), 4) for v in c]
+                                 for c in _cm]
+            self.solver_mode = target
+            self._state = {'step': 0, 'playing': False,
+                           'speed': self._state.get('speed', 1.0),
+                           'reward': 0.0, 'cumReward': 0.0}
+            return {'ok': True, 'solver': target, 'changed': True,
+                    'note': SOLVER_SWITCH_NOTE}
+
     # ── Environment stepping ──
 
     def step_env(self):
@@ -843,17 +1025,25 @@ class WebGLViewer:
                 self.end_headers()
 
             def do_GET(self):
-                if self.path == "/" or self.path == "/index.html":
+                parsed = urlparse(self.path)
+                if parsed.path == "/" or parsed.path == "/index.html":
                     html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "webgl_viewer.html")
                     self._html(html_path)
-                elif self.path == "/api/data":
+                elif parsed.path == "/api/data":
                     with viewer._lock:
                         self._json(200, viewer._make_frame_data())
-                elif self.path == "/api/state":
+                elif parsed.path == "/api/state":
                     with viewer._lock:
                         self._json(200, viewer._state)
-                elif self.path == "/api/colormap":
+                elif parsed.path == "/api/colormap":
                     self._json(200, {"colormap": viewer.colormap})
+                elif parsed.path == "/api/solver":
+                    # set_solver takes viewer._lock itself, so this runs outside
+                    # any lock held by the handler (Lock is not reentrant).
+                    qs = parse_qs(parsed.query)
+                    mode = (qs.get("mode") or [None])[0]
+                    res = viewer.set_solver(mode if mode else viewer.solver_mode)
+                    self._json(200 if res.get("ok") else 409, res)
                 else:
                     self._json(404, {"error": "not found"})
 
@@ -881,6 +1071,12 @@ class WebGLViewer:
                     speed = cmd.get("speed", 1.0)
                     viewer._state["speed"] = float(speed)
                     self._json(200, {"ok": True, "speed": speed})
+                elif self.path.split("?")[0] == "/api/solver":
+                    # set_solver takes viewer._lock itself; the handler holds
+                    # nothing here (Lock is not reentrant).
+                    mode = cmd.get("mode") or cmd.get("solver")
+                    res = viewer.set_solver(mode)
+                    self._json(200 if res.get("ok") else 409, res)
                 else:
                     self._json(404, {"error": "not found"})
 
@@ -948,22 +1144,37 @@ def main():
                         help="Fixed head maximum (match 2D render vmax)")
     parser.add_argument("--zexag", type=float, default=10.0,
                         help="Vertical exaggeration factor (default 10.0)")
+    parser.add_argument("--solver", default="modflow",
+                        choices=["modflow", "surrogate", "greens"],
+                        help="Initial solver: MODFLOW pipeline or the greens "
+                             "surrogate (default modflow)")
     args = parser.parse_args()
 
-    # Try real env, fall back to a simple synthetic env
-    env = None
-    try:
+    # One builder serves the initial solver and every later switch, so the
+    # viewer can rebuild the environment on demand from the UI.
+    def _build_env(surrogate: str):
         from flopyarcade import FloPyEnv
-        kwargs = {"ENVTYPE": args.envtype}
+        kwargs = {"ENVTYPE": args.envtype, "surrogate": surrogate}
         if args.nrow:
             kwargs["nRow"] = args.nrow
         if args.ncol:
             kwargs["nCol"] = args.ncol
         if args.solver_backend:
             kwargs["solver_backend"] = args.solver_backend
-        env = FloPyEnv(**kwargs)
-        env.reset()
-        print(f"  Env: {args.envtype} (real MODFLOW)")
+        built = FloPyEnv(**kwargs)
+        built.reset()
+        return built
+
+    # Try real env, fall back to a simple synthetic env
+    initial_solver = _normalize_solver(args.solver)
+    env = None
+    env_factory = None
+    try:
+        env = _build_env(SOLVER_ENV_KWARG[initial_solver])
+        env_factory = _build_env
+        print("  Env: %s (%s)" % (args.envtype, 'surrogate greens' if
+                                  initial_solver == 'surrogate' else
+                                  'real MODFLOW'))
     except Exception as e:
         print(f"  ⚠ Real env unavailable ({e}), using synthetic env")
         env = _SyntheticEnv(nrow=args.nrow or 25, ncol=args.ncol or 25)
@@ -972,7 +1183,8 @@ def main():
 
     viewer = WebGLViewer(env, port=args.port, host=args.host,
                          nsteps=args.nsteps, fps=args.fps,
-                         vmin=args.vmin, vmax=args.vmax, zexag=args.zexag)
+                         vmin=args.vmin, vmax=args.vmax, zexag=args.zexag,
+                         env_factory=env_factory, solver=initial_solver)
     viewer.start(block=True)
 
 
