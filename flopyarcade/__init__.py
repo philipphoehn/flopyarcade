@@ -20,7 +20,7 @@ def _resolve_version():
     try:
         return version('flopyarcade')
     except Exception:
-        return '0.8.10'
+        return '0.8.11'
 
 
 class _Unavailable:
@@ -57,8 +57,10 @@ __version__ = _resolve_version()
 # Native TensorFlow/absl logging knobs MUST be set before tensorflow is first
 # imported (agent.py pulls it in below). TF_CPP_MIN_LOG_LEVEL=3 suppresses the
 # TF C++ family (cpu_feature_guard, cuda_dnn/cuda_blas/computation_placer on
-# GPU builds). The absl pre-init WARNING and cudart_stub lines are emitted by
-# native code at library load and cannot be silenced from Python (measured).
+# GPU builds). The absl pre-init WARNING and the cuda_dnn / cuda_blas /
+# computation_placer / cudart_stub lines are emitted by native code at
+# library load, before that logger exists, so no environment variable reaches
+# them; _silenceNativeStderr() below does (measured against TF 2.21).
 import os as _os
 _os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL', '3')
 _os.environ.setdefault('TF_ENABLE_ONEDNN_OPTS', '0')
@@ -104,13 +106,70 @@ def _bind(symbol, module_name, attribute=None):
         return _Unavailable(symbol, reason)
 
 
-FloPyEnv = _bind('FloPyEnv', 'flopyarcade.flopyarcade')
-FloPyArcade = _bind('FloPyArcade', 'flopyarcade.arcade')
+import sys as _sys
+import tempfile as _tempfile
+from contextlib import contextmanager as _contextmanager
 
-# Solvers are optional: a dedicated package wins over the in-tree agent.
-FloPyAgent = _bind('FloPyAgent', 'flopyarcade_solvers')
-if isinstance(FloPyAgent, _Unavailable):
-    FloPyAgent = _bind('FloPyAgent', 'flopyarcade.agent')
+# Set FLOPYARCADE_VERBOSE_IMPORT=1 to see the silenced native import output.
+_VERBOSE_IMPORT = _os.environ.get(
+    'FLOPYARCADE_VERBOSE_IMPORT', '0') not in ('0', '', 'false', 'False')
+
+
+@_contextmanager
+def _silenceNativeStderr(core_symbols=()):
+    """Swallow fd-2 output written by native TensorFlow/absl startup code.
+
+    ``TF_CPP_MIN_LOG_LEVEL`` is honoured by TensorFlow's C++ logger only once
+    absl is initialized. The ``absl::InitializeLog`` warning and the
+    ``cuda_dnn`` / ``cuda_blas`` / ``computation_placer`` / ``cudart_stub``
+    lines are written while the shared libraries load, i.e. before that logger
+    exists, so no environment variable can suppress them (measured against
+    TF 2.21). Redirecting the file descriptor is the only level that reaches
+    them, and it restores the descriptor unconditionally afterwards.
+
+    Captured output is replayed when the guarded import fails, when one of the
+    ``core_symbols`` bound to an ``_Unavailable`` placeholder, or when
+    ``FLOPYARCADE_VERBOSE_IMPORT`` is set, so genuine errors are never hidden.
+    Optional solvers are deliberately not part of ``core_symbols``: they bind
+    conditionally and must not resurrect the noise.
+    """
+    try:
+        saved_fd = _os.dup(2)
+    except (OSError, ValueError):
+        yield  # fd 2 is closed (e.g. daemonized): nothing safe to guard
+        return
+
+    buffer = _tempfile.TemporaryFile(mode='w+b')
+    _os.dup2(buffer.fileno(), 2)
+    failure = None
+    try:
+        yield
+    except BaseException as error:
+        failure = error
+    finally:
+        _os.dup2(saved_fd, 2)
+        _os.close(saved_fd)
+        buffer.seek(0)
+        captured = buffer.read().decode('utf-8', 'replace')
+        buffer.close()
+
+    broken = [name for name in core_symbols
+              if isinstance(globals().get(name), _Unavailable)]
+    if failure is not None or broken or _VERBOSE_IMPORT:
+        _sys.stderr.write(captured)
+        _sys.stderr.flush()
+    if failure is not None:
+        raise failure
+
+
+with _silenceNativeStderr(('FloPyEnv', 'FloPyArcade', 'FloPyAgent')):
+    FloPyEnv = _bind('FloPyEnv', 'flopyarcade.flopyarcade')
+    FloPyArcade = _bind('FloPyArcade', 'flopyarcade.arcade')
+
+    # Solvers are optional: a dedicated package wins over the in-tree agent.
+    FloPyAgent = _bind('FloPyAgent', 'flopyarcade_solvers')
+    if isinstance(FloPyAgent, _Unavailable):
+        FloPyAgent = _bind('FloPyAgent', 'flopyarcade.agent')
 
 # In-process solvers (optional: require numba / scipy)
 NumbaSolverMixin = _bind('NumbaSolverMixin', 'flopyarcade.numba_solver')

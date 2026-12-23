@@ -105,15 +105,37 @@ TensorFlow / absl log noise
 
 The package sets ``TF_CPP_MIN_LOG_LEVEL='3'`` internally on import
 (``actions.py``, ``agent.py``, ``arcade.py``, ``_core.py``,
-``modflow_runner.py``, ``modpath_runner.py``, ``observations.py``). Messages
-emitted while TensorFlow and absl initialize - before the first package import
-completes - can still reach stderr.
+``modflow_runner.py``, ``modpath_runner.py``, ``observations.py``). That knob is
+read by TensorFlow's *absl logger*, which does not exist yet while the native
+libraries load. The following lines are written before any environment variable
+can apply:
 
-**Fix.** Set the variable before starting Python:
+.. code-block:: text
+
+   WARNING: All log messages before absl::InitializeLog() is called ...
+   E0000 ... cuda_dnn.cc:... Unable to register cuDNN factory ...
+   E0000 ... cuda_blas.cc:... Unable to register cuBLAS factory ...
+   W0000 ... computation_placer.cc:... computation placer already registered.
+
+They are cosmetic: the game starts and runs normally. Measured against
+TensorFlow 2.21, none of ``TF_CPP_MIN_LOG_LEVEL``, ``ABSL_MIN_LOG_LEVEL``,
+``TF_ENABLE_ONEDNN_OPTS`` or ``CUDA_VISIBLE_DEVICES`` removes them, and a bare
+``import tensorflow`` reproduces the duplicated registration on its own.
+
+**Fix.** ``flopyarcade/__init__.py`` wraps its first TensorFlow import in a
+file-descriptor level guard (``_silenceNativeStderr``) - the only level that
+reaches this output. Captured text is replayed when the import fails, so genuine
+errors are never hidden.
+
+**Opt out.** To see the raw native output again:
 
 .. code-block:: bash
 
-   export TF_CPP_MIN_LOG_LEVEL=3
+   export FLOPYARCADE_VERBOSE_IMPORT=1
+
+Exporting ``TF_CPP_MIN_LOG_LEVEL=3`` yourself before starting Python still helps
+with the later ``cpu_feature_guard`` family, but it does not silence the lines
+listed above.
 
 ResourceWarning noise
 ---------------------

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.8.11] - 2026-12-23 - native-import-noise-guard
+
+### Changed
+- **Native TensorFlow/absl startup noise is now silenced at the file-descriptor level.**
+  The 0.8.10 environment knobs are necessary but not sufficient: `TF_CPP_MIN_LOG_LEVEL` is read by
+  TensorFlow's *absl logger*, which does not exist yet while the native shared libraries load. The
+  `WARNING: All log messages before absl::InitializeLog() is called` line and the
+  `cuda_dnn.cc` / `cuda_blas.cc` / `computation_placer.cc` / `cudart_stub` lines are written during
+  library load, before that logger exists. Measured against TensorFlow 2.21, none of
+  `TF_CPP_MIN_LOG_LEVEL`, `ABSL_MIN_LOG_LEVEL`, `TF_ENABLE_ONEDNN_OPTS` or `CUDA_VISIBLE_DEVICES`
+  removes them, and a bare `import tensorflow` reproduces the duplicated registration on its own.
+  `flopyarcade/__init__.py` now wraps its first TensorFlow import in `_silenceNativeStderr()`, the
+  only level that reaches this output. Captured text is replayed when the import fails, when a core
+  symbol binds to an `_Unavailable` placeholder, or when `FLOPYARCADE_VERBOSE_IMPORT=1` is set, so
+  genuine errors are never hidden. Verified: `python -m flopyarcade.play --envtype 1s-d
+  --surrogatesimulator greens --seedenv 42` now prints games with zero native noise lines.
+- **Docs.** `docs/troubleshooting.rst` no longer claims `export TF_CPP_MIN_LOG_LEVEL=3` fixes these
+  lines; it documents the guard and the `FLOPYARCADE_VERBOSE_IMPORT=1` opt-out instead.
+
+### Tests
+- `TestNativeImportNoiseGuard` (3 tests): runs the import in a subprocess and asserts no native
+  TF/absl marker leaks, that fd 2 is restored afterwards, and that the verbose opt-out flag works.
+
 ## [0.8.10] - 2026-12-22 - cli-verdict-and-native-log-knobs
 
 ### Fixed

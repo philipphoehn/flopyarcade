@@ -624,3 +624,75 @@ class TestCLIVerdictPredicate:
             "TF_CPP_MIN_LOG_LEVEL must be exported before tensorflow is first "
             "imported, otherwise the native C++ log lines escape suppression"
         )
+
+
+class TestNativeImportNoiseGuard:
+    """GAP B (0.8.11): no environment variable reaches TF/absl startup output.
+
+    The env-var story above is incomplete. ``TF_CPP_MIN_LOG_LEVEL`` is honoured
+    by TensorFlow's C++ logger only once absl is initialized, while the
+    ``absl::InitializeLog`` warning and the ``cuda_dnn`` / ``cuda_blas`` /
+    ``computation_placer`` / ``cudart_stub`` lines are written while the shared
+    libraries load, i.e. before that logger exists. Measured against TF 2.21:
+    ``TF_CPP_MIN_LOG_LEVEL``, ``ABSL_MIN_LOG_LEVEL``, ``TF_ENABLE_ONEDNN_OPTS``
+    and ``CUDA_VISIBLE_DEVICES`` all leave them on stderr, and a bare
+    ``import tensorflow`` reproduces the duplicated registration on its own.
+
+    Only the file-descriptor level guard in ``flopyarcade/__init__.py``
+    (``_silenceNativeStderr``) reaches that output, so these tests run the
+    import in a subprocess and filter the known native markers.
+    """
+
+    NATIVE_MARKERS = (
+        'absl::InitializeLog',
+        'cudart_stub',
+        'cpu_feature_guard',
+        'cuda_dnn',
+        'cuda_blas',
+        'computation_placer',
+    )
+
+    @staticmethod
+    def _run(code, env_extra=None):
+        import subprocess
+        import sys
+        from os.path import abspath, dirname
+
+        root = dirname(dirname(dirname(abspath(__file__))))
+        env = dict(os.environ)
+        env['TF_CPP_MIN_LOG_LEVEL'] = '3'
+        if env_extra:
+            env.update(env_extra)
+        proc = subprocess.run(
+            [sys.executable, '-c', code],
+            capture_output=True, text=True, env=env, cwd=root, timeout=300,
+        )
+        assert proc.returncode == 0, f'import failed: {proc.stderr}'
+        return proc.stdout, proc.stderr
+
+    def test_import_leaks_no_native_tf_lines(self):
+        out, err = self._run('import flopyarcade')
+        noise = [line for line in (out + err).splitlines()
+                 if any(marker in line for marker in self.NATIVE_MARKERS)]
+        assert noise == [], (
+            'import flopyarcade must not leak native TF/absl startup output; '
+            '_silenceNativeStderr is missing or no longer covers the import: '
+            f'{noise}'
+        )
+
+    def test_stderr_is_restored_after_the_guard(self):
+        _, err = self._run(
+            'import flopyarcade; import sys; '
+            "sys.stderr.write('STDERR-AFTER-GUARD')"
+        )
+        assert 'STDERR-AFTER-GUARD' in err, (
+            'fd 2 was not restored by the guard; later warnings would be '
+            'swallowed as well'
+        )
+
+    def test_verbose_import_opt_out_flag(self):
+        code = 'import flopyarcade; print(flopyarcade._VERBOSE_IMPORT)'
+        assert self._run(code)[0].strip() == 'False'
+        assert self._run(
+            code, {'FLOPYARCADE_VERBOSE_IMPORT': '1'}
+        )[0].strip() == 'True'
