@@ -14,7 +14,7 @@ try:
         release = tomllib.load(_f)["project"]["version"]
         version = ".".join(release.split(".")[:2])
 except Exception:
-    release = "0.8.10"
+    release = "0.8.11"
     version = "0.8"
 
 html_theme = "alabaster"
