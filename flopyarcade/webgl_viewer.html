@@ -338,7 +338,15 @@ function updateContours(data, zBot, zExag, headMin) {
   const colors = ct.colors || [];
   const levels = ct.levels || [];
   const alpha = isNum(ct.alpha) ? ct.alpha : 1.0;
-  const lift = Math.max(cellSize * 0.06, worldPerPixel() * 0.5);
+  // Task C: a contour point sits at y = zBot + (level - zBot) * zExag -- the
+  // mesh's own vertical transform -- plus a tiny upward offset so the line
+  // drapes on the surface instead of being buried in it. The offset is
+  // floored by half a screen pixel so a zoomed-out line stays readable, and
+  // capped to a fraction of one cell so a distant camera can never lift it off
+  // the surface it traces (an unbounded pixel term floated the contours away
+  // from the mesh at zExaggeration = 10).
+  const lift = Math.min(Math.max(cellSize * 0.06, worldPerPixel() * 0.5),
+                        cellSize * 0.25);
   for (let k = 0; k < contourLines.length; k++) {
     const line = contourLines[k];
     const flat = ct.segments[k] || [];
