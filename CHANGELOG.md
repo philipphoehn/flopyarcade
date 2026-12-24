@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] - simulator-artifact-autofetch
+## [0.8.12] - 2026-12-24 - simulator-artifact-autofetch
 
 ### Fixed
 - **`flopyarcade-fetch` requested a release asset that does not exist.** It built
