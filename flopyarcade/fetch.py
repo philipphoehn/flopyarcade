@@ -10,6 +10,9 @@ Usage:
 
 import argparse
 import hashlib
+import os
+import shutil
+import socket
 import sys
 import tarfile
 import tempfile
@@ -35,6 +38,117 @@ ARTIFACTS = {
         "Pre-trained Ray policy checkpoints (~35 MB)",
     ),
 }
+
+
+# Payload files each platform subdirectory must hold. ``win32``/``win64`` are
+# tracked in git; ``linux`` and ``mac`` only ever arrive through the release
+# tarball, so "does this directory hold any file?" was the wrong question for
+# those two platforms.
+REQUIRED_FILES = {
+    "linux": ("mf2005", "mp6", "libmf6.so"),
+    "mac": ("mf2005", "mp6", "libmf6.so"),
+    "win32": ("mf2005.exe", "mp6.exe", "libmf6.dll"),
+    "win64": ("mf2005.exe", "mp6.exe", "libmf6.dll"),
+}
+
+
+def platform_subdir():
+    """Return the artifact subdirectory for the current platform, or None."""
+    from platform import machine, system
+
+    name = system()
+    if name == "Windows":
+        return "win32" if machine().lower().endswith(("32", "86")) else "win64"
+    if name == "Linux":
+        return "linux"
+    if name == "Darwin":
+        return "mac"
+    return None
+
+
+def artifact_ready(name: str) -> bool:
+    """True when *name* is usable on THIS platform.
+
+    ``simulators/`` ships ``win32`` and ``win64`` in git, so a Linux or macOS
+    checkout already holds files there while its own MODFLOW binaries are
+    missing. Counting any file as "present" made the fetcher print "already
+    present", skip the download, and leave the platform binaries absent --
+    which is why MODFLOW-backed tests died with FileNotFoundError.
+    """
+    if name not in ARTIFACTS:
+        return False
+    target_dir = PACKAGE_DIR / ARTIFACTS[name][0]
+    if not target_dir.is_dir():
+        return False
+    if name == "simulators":
+        sub = platform_subdir()
+        if sub is None:
+            return False
+        platform_dir = target_dir / sub
+        if not platform_dir.is_dir():
+            return False
+        for required in REQUIRED_FILES[sub]:
+            candidate = platform_dir / required
+            if not candidate.is_file() or candidate.stat().st_size == 0:
+                return False
+        return True
+    return any(f.is_file() and f.stat().st_size > 0 for f in target_dir.rglob("*"))
+
+
+def _extract_payload(tarball: Path, target_rel: str, name: str) -> None:
+    """Install only this platform's payload from a repo-root-relative archive.
+
+    ``tools/publish_artifacts.py`` archives with
+    ``arcname = f.relative_to(REPO_ROOT)``, so every member starts with
+    ``flopyarcade/``. Unpacking at ``target_dir`` double-nests the payload and
+    unpacking at the package parent would overwrite the git-tracked
+    ``win32``/``win64`` binaries. Staging first and copying the current
+    platform's subtree avoids both.
+    """
+    with tempfile.TemporaryDirectory() as staging_dir:
+        with tarfile.open(tarball, "r:gz") as tf:
+            # Security: ensure no absolute paths or .. traversal
+            members = tf.getmembers()
+            for member in members:
+                if member.name.startswith("/") or ".." in member.name.split("/"):
+                    raise RuntimeError(f"Unsafe path in tarball: {member.name}")
+            # ``filter="tar"`` keeps the archive's own mode bits -- the
+            # MODFLOW binaries must stay executable -- and silences the
+            # DeprecationWarning for Python 3.14, which will otherwise
+            # apply the restrictive ``data`` filter by default. The
+            # keyword only exists on builds that ship the filter
+            # feature, hence the capability check.
+            if hasattr(tarfile, "data_filter"):
+                tf.extractall(staging_dir, filter="tar")
+            else:
+                tf.extractall(staging_dir)
+
+        staging = Path(staging_dir)
+        payload = staging / PACKAGE_DIR.name / target_rel
+        if not payload.is_dir():
+            # Tolerate archives that are already relative to the package dir.
+            payload = staging / target_rel
+        if not payload.is_dir():
+            raise RuntimeError(
+                f"Archive is missing its payload directory: {target_rel}")
+
+        if name == "simulators":
+            sub = platform_subdir()
+            if sub is None:
+                raise RuntimeError(
+                    "No simulator artifact published for this platform")
+            src_root = payload / sub
+            dst_root = PACKAGE_DIR / target_rel / sub
+            if not src_root.is_dir():
+                raise RuntimeError(
+                    f"Archive has no payload for platform '{sub}'")
+        else:
+            src_root = payload
+            dst_root = PACKAGE_DIR / target_rel
+
+        dst_root.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_root, dst_root, dirs_exist_ok=True, symlinks=True)
+
 
 
 def _sha256(path: Path) -> str:
@@ -81,8 +195,8 @@ def fetch_artifact(name: str, tag: str = "latest") -> Path:
     target_rel, description = ARTIFACTS[name]
     target_dir = PACKAGE_DIR / target_rel
 
-    # Skip if already present
-    if target_dir.exists() and any(target_dir.iterdir()):
+    # Skip only when this platform's payload is already usable.
+    if artifact_ready(name):
         print(f"  ✓ {name} already present at {target_dir}")
         return target_dir
 
@@ -99,7 +213,9 @@ def fetch_artifact(name: str, tag: str = "latest") -> Path:
         tag = data["tag_name"]
         print(f"  Latest release: {tag}")
 
-    artifact_filename = f"{name}_{tag}.tar.gz"
+    # Release assets are named "<tag>_<name>.tar.gz" (see
+    # tools/publish_artifacts.py). "<name>_<tag>" does not exist and 404s.
+    artifact_filename = f"{tag}_{name}.tar.gz"
     url = f"{BASE_URL}/{tag}/{artifact_filename}"
 
     # Download to temp, then extract
@@ -111,13 +227,8 @@ def fetch_artifact(name: str, tag: str = "latest") -> Path:
         if not tarfile.is_tarfile(tarball):
             raise RuntimeError(f"Downloaded file is not a valid tar.gz: {url}")
 
-        # Extract into target_dir
-        with tarfile.open(tarball, "r:gz") as tf:
-            # Security: ensure no absolute paths or .. traversal
-            for member in tf.getmembers():
-                if member.name.startswith("/") or ".." in member.name.split("/"):
-                    raise RuntimeError(f"Unsafe path in tarball: {member.name}")
-            tf.extractall(target_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        _extract_payload(tarball, target_rel, name)
 
     # Verify extraction
     if not any(target_dir.iterdir()):
@@ -128,15 +239,32 @@ def fetch_artifact(name: str, tag: str = "latest") -> Path:
 
 
 def verify_artifact(name: str) -> bool:
-    """Check whether a named artifact is present and non-empty."""
-    if name not in ARTIFACTS:
+    """Check whether a named artifact is usable on the current platform."""
+    return artifact_ready(name)
+
+
+def ensure_artifact(name: str, timeout: float = 900.0) -> bool:
+    """Fetch *name* on demand. Never raises.
+
+    Returns whether the artifact is usable afterwards. Network outages, rate
+    limits and unknown releases degrade to ``False`` so callers skip instead of
+    failing a run. ``FLOPYARCADE_NO_AUTO_FETCH=1`` disables fetching entirely
+    (offline CI, sandboxed runs, or CI that restores the binaries itself).
+    """
+    if artifact_ready(name):
+        return True
+    if os.environ.get("FLOPYARCADE_NO_AUTO_FETCH"):
         return False
-    target_rel, _ = ARTIFACTS[name]
-    target_dir = PACKAGE_DIR / target_rel
-    if not target_dir.exists():
+    previous = socket.getdefaulttimeout()
+    try:
+        socket.setdefaulttimeout(timeout)
+        fetch_artifact(name)
+    except Exception as exc:
+        print(f"  ! auto-fetch of '{name}' failed: {exc}", file=sys.stderr)
         return False
-    files = [f for f in target_dir.rglob("*") if f.is_file()]
-    return len(files) > 0
+    finally:
+        socket.setdefaulttimeout(previous)
+    return artifact_ready(name)
 
 
 def main() -> int:

@@ -237,3 +237,34 @@ def _ensure_imports():
 # When collected alongside other tests they corrupt imports for all subsequent
 # tests. Use --ignore flags or run them in a separate process.
 # ──────────────────────────────────────────────────────────────────────────────
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# MODFLOW simulator binaries are large and gitignored: only the Windows
+# payloads are tracked, so a Linux/macOS checkout ships with no simulator at
+# all and every MODFLOW-backed test used to die with FileNotFoundError. They
+# live in the GitHub release assets, so fetch them here at conftest import
+# time — before test modules are collected, which is exactly when the
+# ``requires_modflow`` skip markers are evaluated. Auto-fetch never raises: an
+# offline run degrades to skipped MODFLOW tests instead of an error.
+#
+# Set FLOPYARCADE_NO_AUTO_FETCH=1 to skip the download entirely (offline CI,
+# sandboxed runs, or CI that restores the binaries from its own cache).
+# ──────────────────────────────────────────────────────────────────────────────
+
+def _autofetch_simulators():
+    if os.environ.get('FLOPYARCADE_NO_AUTO_FETCH'):
+        return
+    try:
+        from flopyarcade.fetch import artifact_ready, ensure_artifact
+    except Exception:
+        return
+    try:
+        if not artifact_ready('simulators'):
+            ensure_artifact('simulators', timeout=900)
+    except Exception:
+        # Never break test collection over a download problem.
+        pass
+
+
+_autofetch_simulators()
