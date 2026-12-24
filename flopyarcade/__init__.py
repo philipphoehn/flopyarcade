@@ -20,7 +20,7 @@ def _resolve_version():
     try:
         return version('flopyarcade')
     except Exception:
-        return '0.8.11'
+        return '0.8.12'
 
 
 class _Unavailable:
