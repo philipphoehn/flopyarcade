@@ -581,6 +581,72 @@ class TestSurfaceDrapeFrame:
                        (zbot + (expected_h - zbot) * 10.0)) < 1e-9
 
 
+class TestSharedSurfaceLift:
+    """Well casing, protection-zone disc and particle share ONE on-surface lift.
+
+    Each overlay used to carry its own offset -- a contour-only lift, a
+    smaller zone-only lift, and none for the casing contact -- which showed up
+    as a visible vertical offset between the head surface and the well/zone.
+    These tests pin the single owner so the offsets cannot drift apart again.
+    """
+
+    @staticmethod
+    def _env(nrow=8, ncol=8):
+        env = _SyntheticEnv(nrow, ncol)
+        env.reset()
+        return env
+
+    def test_payload_publishes_one_shared_lift(self):
+        viewer = WebGLViewer(self._env(), port=9999, zexag=10.0)
+        data = viewer._make_frame_data()
+        lift = viewer._surface_lift()
+        assert lift == pytest.approx(data['surfaceLift'])
+        # Clamped to a fraction of one cell: it can never lift an overlay off
+        # the mesh it rests on.
+        assert 0.0 < lift <= data['cellSize'] * 0.25 + 1e-9
+
+    def test_well_and_zone_carry_identical_lift_and_contact(self):
+        viewer = WebGLViewer(self._env(), port=9999, zexag=10.0)
+        data = viewer._make_frame_data()
+        lift = data['surfaceLift']
+
+        well = data['wells'][0]
+        assert well['lift'] == pytest.approx(lift)
+        assert well['contactY'] == pytest.approx(well['surfaceY'] + lift)
+
+        circles = data['protectionZone']['circles']
+        assert circles
+        for c in circles:
+            # The disc hovers at exactly the well's own on-surface height.
+            assert c['lift'] == pytest.approx(lift)
+            assert c['contactY'] == pytest.approx(c['surfaceY'] + lift)
+            assert c['contactY'] == pytest.approx(well['contactY'])
+
+    def test_particle_drapes_under_the_same_lift(self):
+        viewer = WebGLViewer(self._env(), port=9999, zexag=10.0)
+        data = viewer._make_frame_data()
+        # No particle yet, so nothing is reported rather than a bogus height.
+        assert data['particleDrape'] is None
+
+        well = data['wells'][0]
+        viewer.env.trajectories = [[well['x'], well['y']]]
+        data = viewer._make_frame_data()
+        drape = data['particleDrape']
+        assert drape is not None
+        assert drape['lift'] == pytest.approx(data['surfaceLift'])
+        assert drape['contactY'] == pytest.approx(drape['surfaceY'] +
+                                                  drape['lift'])
+        # Same draped base and same lift as the overlays -> identical hover.
+        assert drape['surfaceY'] == pytest.approx(well['surfaceY'])
+        assert drape['contactY'] == pytest.approx(well['contactY'])
+
+    def test_lift_grows_with_exaggeration_only_via_cell_size(self):
+        """Lift stays a cell-relative fraction, independent of head height."""
+        a = WebGLViewer(self._env(8, 8), port=9999, zexag=1.0)
+        b = WebGLViewer(self._env(8, 8), port=9999, zexag=10.0)
+        assert a._surface_lift() == pytest.approx(b._surface_lift())
+
+
 # ─── Solver toggle ───
 
 class TestSolverToggle:

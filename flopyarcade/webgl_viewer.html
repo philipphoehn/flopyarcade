@@ -409,6 +409,22 @@ function drapeYAt(px, py, zBot, zExag, fallback) {
   return isNum(h) ? headY(h, zBot, zExag) : null;
 }
 
+// ─── Shared on-surface lift (ONE owner for every overlay) ───
+// The contour lines, the well casing contact point, the protection-zone disc
+// and the particle drape reference all sit on the draped head surface
+// y = zBot + (h - zBot) * zExag plus one and the same upward lift, so they
+// hover on the field identically at any zExaggeration. Each of them used to
+// carry its own offset (a contour-only lift, a smaller zone-only lift, none
+// at all for the casing contact), which is exactly what produced the visible
+// vertical offset between the head surface and the well/zone. The lift is
+// floored by half a screen pixel so a zoomed-out overlay stays readable, and
+// capped to a fraction of one cell so a distant camera can never lift an
+// overlay off the mesh it rests on.
+function surfaceLift() {
+  return Math.min(Math.max(cellSize * 0.06, worldPerPixel() * 0.5),
+                  cellSize * 0.25);
+}
+
 // Distinct hues so overlapping particle trails stay separable
 // Every path uses the 2D render's trajectory red; depth along the path is encoded as
 // lightness, not hue, so the 3D trail matches render.py instead of showing magenta.
@@ -482,8 +498,7 @@ function updateContours(data, zBot, zExag, headMin) {
   // capped to a fraction of one cell so a distant camera can never lift it off
   // the surface it traces (an unbounded pixel term floated the contours away
   // from the mesh at zExaggeration = 10).
-  const lift = Math.min(Math.max(cellSize * 0.06, worldPerPixel() * 0.5),
-                        cellSize * 0.25);
+  const lift = surfaceLift();
   for (let k = 0; k < contourLines.length; k++) {
     const line = contourLines[k];
     const flat = ct.segments[k] || [];
@@ -684,17 +699,20 @@ function updateSurface(data) {
     const cap = (zone && isNum(zone.r)) ? Math.max(zone.r * 0.5, wxpp) : Infinity;
     const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
     const height = Math.max(cellSize * 4.0, wxpp * 8.0);
-    // TASK 1: the casing's contact point is the rendered surface height at
-    // the well's planar location -- the same triangulated drape the zone disc
-    // uses -- not a flat height. The backend publishes surfaceY as a
-    // cross-check; the mesh sampler wins so both agree pixel for pixel.
+    // TASK 1 / shared lift: the casing's contact point is the rendered
+    // surface height at the well's planar location -- the same triangulated
+    // drape the zone disc and the contour lines use -- plus the ONE shared
+    // lift, so the casing hovers on the head field exactly like the particle
+    // instead of sitting at its own height. The backend publishes
+    // surfaceY/lift/contactY as a cross-check; the mesh sampler wins so both
+    // agree pixel for pixel.
     const draped = drapeYAt(w.x, w.y, zBot, zExag, h);
-    const contactY = isNum(draped) ? draped
+    const baseY = isNum(draped) ? draped
       : (isNum(w.surfaceY) ? w.surfaceY : headY(h, zBot, zExag));
-    // Keep the top at the previous maximum extent (contactY + height) but
+    // Keep the top at the previous maximum extent (contact + height) but
     // push the bottom below the local surface head, so the casing pierces
     // the field instead of merely resting on it.
-    const surfaceY = contactY;
+    const surfaceY = baseY + surfaceLift();
     const pierce = Math.max(height, cellSize * 2.0);
     const total = height + pierce;
     m.position.set(worldXOf(w.x), surfaceY + (height - pierce) / 2, worldZOf(w.y));
@@ -719,8 +737,10 @@ function updateSurface(data) {
     const c = circles[i];
     const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
     const fallback = isNum(c.h) ? c.h : headMax;
-    // Zero lift: the disc must end ON the field, not hover above it.
-    const lift = Math.min(cellSize * 0.02, worldPerPixel() * 0.25);
+    // Shared lift: the disc hovers on the draped field at the SAME offset the
+    // well casing contact point and the contour lines use, so every on-surface
+    // overlay sits on the head field identically -- no gap, no burial.
+    const lift = surfaceLift();
     const posAttr = ring.geometry.attributes.position;
     for (let r = 0; r <= ZONE_RINGS; r++) {
       const rad = (radius * r) / ZONE_RINGS;
