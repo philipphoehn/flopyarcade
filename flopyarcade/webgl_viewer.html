@@ -45,22 +45,18 @@
   }
   #legend-labels { position: fixed; right: 44px; top: 50%; transform: translateY(-50%); z-index: 10; color: #ffffff88; font-size: 11px; text-align: right; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
   #controls-hint { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); color: #ffffff44; font-size: 11px; pointer-events: none; z-index: 10; }
-  #solver-panel {
-    position: fixed; top: 50%; left: 14px; transform: translateY(-50%);
-    display: flex; flex-direction: column; gap: 6px; z-index: 10;
-    background: #111122cc; padding: 10px 12px; border-radius: 12px;
-    border: 1px solid #00ffcc22;
+  /* Solver toggle lives in the bottom controls panel next to Play/Pause/Step. */
+  #controls .ctrl-sep { width: 1px; height: 22px; background: #00ffcc33; margin: 0 2px; }
+  #controls .solver-group { display: flex; gap: 6px; align-items: center; }
+  #controls .solver-group .solver-title { color: #ffffffaa; font-size: 11px; letter-spacing: 1px; }
+  #controls .solver-group button { padding: 6px 12px; font-size: 12px; }
+  #controls .solver-group button:disabled { opacity: 0.35; cursor: not-allowed; }
+  /* Colourbar (legend) label, rotated beside the gradient bar. */
+  #legend-title {
+    position: fixed; right: 1px; top: 50%; transform: translateY(-50%) rotate(180deg);
+    writing-mode: vertical-rl; color: #ffffffcc; font-size: 12px;
+    letter-spacing: 0.4px; white-space: nowrap; z-index: 10; pointer-events: none;
   }
-  #solver-panel .solver-title { color: #ffffffaa; font-size: 11px; letter-spacing: 1px; }
-  #solver-panel button {
-    background: #00ffcc11; color: #00ffcc; border: 1px solid #00ffcc44;
-    padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px;
-    transition: all 0.2s; text-align: left;
-  }
-  #solver-panel button:hover { background: #00ffcc33; }
-  #solver-panel button.active { background: #00ffcc55; border-color: #00ffccaa; }
-  #solver-panel button:disabled { opacity: 0.35; cursor: not-allowed; }
-  #solver-note { color: #ffffff55; font-size: 10px; max-width: 120px; line-height: 1.3; }
 </style>
 </head>
 <body>
@@ -71,18 +67,19 @@
 <div id="status"></div>
 <div id="error-banner"><strong>⚠ No head data</strong><br><span id="error-msg"></span></div>
 <div id="legend"></div>
+<div id="legend-title">hydraulic head [m]</div>
 <div id="legend-labels"><span id="legend-max"></span><span id="legend-min"></span></div>
 <div id="controls">
   <button id="btn-play">&#9654; Play</button>
   <button id="btn-pause">&#9646;&#9646; Pause</button>
   <button id="btn-step">&#9197; Step</button>
   <label>Speed <input type="range" id="speed-slider" min="0.25" max="4" step="0.25" value="1"><span id="speed-val">1x</span></label>
-</div>
-<div id="solver-panel">
-  <span class="solver-title">SOLVER</span>
-  <button id="btn-solver-surrogate" title="Greens-function surrogate solver">Surrogate</button>
-  <button id="btn-solver-modflow" title="MODFLOW + MODPATH solver" class="active">MODFLOW</button>
-  <span id="solver-note"></span>
+  <span class="ctrl-sep"></span>
+  <span class="solver-group">
+    <span class="solver-title">SOLVER</span>
+    <button id="btn-solver-surrogate" title="Greens-function surrogate solver">Surrogate</button>
+    <button id="btn-solver-modflow" title="MODFLOW + MODPATH solver" class="active">MODFLOW</button>
+  </span>
 </div>
 <div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom &middot; Space: play/pause &middot; . : step</div>
 <canvas id="canvas"></canvas>
@@ -99,13 +96,44 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 
+// Perf: every DOM node this module touches is resolved once instead of on
+// every frame. Declared before the first call: the `const` cache must be
+// initialised before any top-level byId() runs or the module hits the TDZ.
+// Perf: the HUD, legend, status banner and control buttons were re-resolved by
+// id on every frame. The DOM is static by the time this module runs (the
+// script tag sits at the end of <body>), so each id is looked up once.
+const _domCache = Object.create(null);
+function byId(id) {
+  let node = _domCache[id];
+  if (node === undefined) {
+    node = document.getElementById(id);
+    _domCache[id] = node;
+  }
+  return node;
+}
+
+// Perf: assigning textContent/innerHTML rebuilds the text node and invalidates
+// layout even when the value has not changed, and the HUD numbers only change
+// on some frames. Writing only on change keeps steady-state frames free.
+function setText(id, txt) {
+  const el = byId(id);
+  if (el && el.textContent !== txt) el.textContent = txt;
+}
+function setHTML(id, html) {
+  const el = byId(id);
+  if (el && el.innerHTML !== html) el.innerHTML = html;
+}
+
 // ─── Scene setup ───
-const canvas = document.getElementById('canvas');
+const canvas = byId('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setClearColor(0x0a0a12);
-renderer.shadowMap.enabled = true;
+// Perf: no object in this scene ever sets receiveShadow, so the enabled shadow
+// map ran a full depth pass into an empty texture every frame with no visible
+// effect. Off by default; re-enable if a shadow-receiving mesh is added.
+renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0x0a0a12, 0.0006);
@@ -200,12 +228,30 @@ for (let i = 0; i < MAX_PATHS; i++) {
 
 // ─── Contour lines draped on the head surface (EDIT 2) ───
 // render.py::renderContourLines plots linspace(min(head), max(head), 30) levels
-// with alpha=0.5 and matplotlib's default colour cycle. The 3D surface carries
+// with alpha=0.5 and passes no colours, so matplotlib resolves them from its
+// default image colormap (rcParams['image.cmap'] = viridis) sampled per level.
+// The 3D surface carries
 // the same contours: one fat line object per level, in the same colours, thin
 // (linewidth in px) and semi-transparent, lifted just above the mesh so they
 // read as contours instead of z-fighting with the surface.
 const MAX_CONTOUR_LEVELS = 32;
+// Segment capacity preallocated per contour level (the live load is ~120).
+const CONTOUR_SEG_CAP = 1024;
 const contourLines = [];
+// A segment buffer bound once per level. three r164's setPositions() uses a
+// Float32Array as-is instead of copying it, so the geometry keeps the very
+// array we hand in and later frames only rewrite its used prefix in place.
+function bindContourBuffer(line, cap) {
+  const buf = new Float32Array(cap * 6);
+  const geo = new LineSegmentsGeometry();
+  geo.setPositions(buf);
+  geo.instanceCount = 0;
+  if (line.geometry && line.geometry !== geo) line.geometry.dispose();
+  line.geometry = geo;
+  line.userData.buf = buf;
+  line.userData.segCap = cap;
+  return buf;
+}
 for (let i = 0; i < MAX_CONTOUR_LEVELS; i++) {
   const mat = new LineMaterial({
     color: 0xffffff, linewidth: 1.6, worldUnits: false,
@@ -410,13 +456,13 @@ function buildLegendGradient(cm) {
   // D7: build once and cache
   const stops = cm.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`);
   legendGradient = `linear-gradient(to top, ${stops.join(',')})`;
-  document.getElementById('legend').style.background = legendGradient;
+  byId('legend').style.background = legendGradient;
 }
 
 // ─── Contour upload (EDIT 2) ───
 // Levels come from the backend (linspace(min(head), max(head), 30), same as the
 // 2D render). Each level is drawn as its own thin, semi-transparent fat line
-// in matplotlib's cycle colour, lifted a fraction of a cell above the mesh so
+// in that per-level viridis colour, lifted a fraction of a cell above the mesh so
 // it reads as a contour instead of z-fighting with the surface.
 function updateContours(data, zBot, zExag, headMin) {
   const ct = data.contours;
@@ -447,7 +493,17 @@ function updateContours(data, zBot, zExag, headMin) {
       continue;
     }
     const y = headY(levels[k], zBot, zExag) + lift;
-    const buf = new Float32Array(nseg * 6);
+    // Perf: 30 Float32Array allocations per frame plus setPositions() -- which
+    // allocates a fresh InstancedInterleavedBuffer and recomputes the bounding
+    // box and sphere for every level -- were the largest allocation site in
+    // the frame. The buffer is bound once and then updated in place; the
+    // geometry draws exactly the used prefix via instanceCount.
+    let buf = line.userData.buf;
+    if (!buf) {
+      buf = bindContourBuffer(line, Math.max(nseg, CONTOUR_SEG_CAP));
+    } else if (buf.length < nseg * 6) {
+      buf = bindContourBuffer(line, nseg * 2);
+    }
     for (let s = 0; s < nseg; s++) {
       const o = s * 4;
       buf[s * 6] = worldXOf(flat[o]);
@@ -457,12 +513,24 @@ function updateContours(data, zBot, zExag, headMin) {
       buf[s * 6 + 4] = y;
       buf[s * 6 + 5] = worldZOf(flat[o + 3]);
     }
-    line.geometry.setPositions(buf);
+    if (line.geometry.attributes.instanceStart) {
+      line.geometry.instanceCount = nseg;
+      line.geometry.attributes.instanceStart.data.needsUpdate = true;
+    } else {
+      line.geometry.setPositions(buf.subarray(0, nseg * 6));
+    }
     line.userData.n = nseg;
+    // Perf: the colour ramp is constant across frames but THREE.Color.set()
+    // re-parsed the hex string on every call.
     const hex = colors[k % colors.length] || '#ffffff';
-    line.material.color.set(hex);
-    line.material.transparent = true;
-    line.material.opacity = alpha;
+    if (line.userData.hex !== hex) {
+      line.userData.hex = hex;
+      line.material.color.set(hex);
+    }
+    if (!line.material.transparent) {
+      line.material.transparent = true;
+      line.material.opacity = alpha;
+    }
     // render.py draws contours with zorder=4 above the head array (zorder=2),
     // i.e. always on top. Match that overlay behaviour so the lines stay solid
     // instead of z-fighting with the surface they trace.
@@ -673,9 +741,9 @@ function updateSurface(data) {
     ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
     ring.visible = true;
   }
-  document.getElementById('legend-max').textContent = headMax.toFixed(1);
-  document.getElementById('legend-min').textContent = headMin.toFixed(1);
-  document.getElementById('info').innerHTML = `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m<br>Reward: ${data.reward !== undefined ? data.reward.toFixed(3) : 'N/A'} | Cum: ${data.cumReward !== undefined ? data.cumReward.toFixed(2) : 'N/A'}`;
+  setText('legend-max', headMax.toFixed(1));
+  setText('legend-min', headMin.toFixed(1));
+  setHTML('info', `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m<br>Reward: ${data.reward !== undefined ? data.reward.toFixed(3) : 'N/A'} | Cum: ${data.cumReward !== undefined ? data.cumReward.toFixed(2) : 'N/A'}`, '');
 }
 
 // ─── Data fetching ───
@@ -684,6 +752,8 @@ let pollInterval = 100;
 let statePollTimer = null; // D6: conditional polling
 
 async function fetchFrame() {
+  if (frameInFlight) return;
+  frameInFlight = true;
   try {
     const res = await fetch('/api/data');
     if (!res.ok) throw new Error(res.status);
@@ -691,11 +761,11 @@ async function fetchFrame() {
 
     // Error surfacing (D4)
     if (data.heads === null || data.error) {
-      document.getElementById('error-banner').style.display = 'block';
-      document.getElementById('error-msg').textContent = data.error || 'Environment returned no data';
+      byId('error-banner').style.display = 'block';
+      byId('error-msg').textContent = data.error || 'Environment returned no data';
       return;
     }
-    document.getElementById('error-banner').style.display = 'none';
+    byId('error-banner').style.display = 'none';
 
     // Fetch colormap once if not cached
     if (!cachedColormap) {
@@ -715,9 +785,11 @@ async function fetchFrame() {
 
     updateSurface(data);
     syncSolverUI(data);
-    document.getElementById('status').textContent = '';
+    setText('status', '');
   } catch (e) {
-    document.getElementById('status').textContent = '\u26A0 ' + e.message;
+    setText('status', '⚠ ' + e.message);
+  } finally {
+    frameInFlight = false;
   }
 }
 
@@ -741,8 +813,8 @@ async function pollState() {
     if (st.speed) {
       const s = parseFloat(st.speed);
       if (s > 0 && s <= 4) {
-        document.getElementById('speed-slider').value = s;
-        document.getElementById('speed-val').textContent = s + 'x';
+        byId('speed-slider').value = s;
+        byId('speed-val').textContent = s + 'x';
         pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
       }
     }
@@ -754,49 +826,54 @@ function syncPoll() {
 
 function setPlaying(v) {
   playing = v;
-  document.getElementById('btn-play').classList.toggle('active', v);
-  document.getElementById('btn-pause').classList.toggle('active', !v);
+  byId('btn-play').classList.toggle('active', v);
+  byId('btn-pause').classList.toggle('active', !v);
 }
 
 // ─── Controls ───
-document.getElementById('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); syncPoll(); };
-document.getElementById('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); syncPoll(); };
-document.getElementById('btn-step').onclick = () => { sendCmd('/api/step'); fetchFrame(); };
-const slider = document.getElementById('speed-slider');
+byId('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); syncPoll(); };
+byId('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); syncPoll(); };
+byId('btn-step').onclick = () => { sendCmd('/api/step'); fetchFrame(); };
+const slider = byId('speed-slider');
 slider.oninput = () => {
   const s = parseFloat(slider.value);
-  document.getElementById('speed-val').textContent = s + 'x';
+  byId('speed-val').textContent = s + 'x';
   sendCmd('/api/speed', { speed: s });
   pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
 };
 
-// ─── Left-side solver toggle (TASK 2) ───
+// ─── Solver toggle in the bottom controls panel (TASK 2) ───
 // A live MODFLOW/MODPATH field cannot be hot-swapped, so the backend rebuilds
 // the whole environment on a switch. Button state is therefore driven from the
-// payload's own ``solver`` field instead of being assumed locally.
+// payload's own ``solver`` field instead of being assumed locally. The buttons
+// sit in #controls next to Play/Pause/Step and carry no description text.
 let solverPending = false;
+let solverBtns = null;
 
 function syncSolverUI(data) {
   const modes = data.solverModes || ['modflow', 'surrogate'];
   const active = data.solver || 'modflow';
   const switchable = data.solverSwitchable !== false;
+  // Perf: resolve the buttons once instead of four getElementById lookups
+  // every frame.
+  if (!solverBtns) {
+    solverBtns = {};
+    for (const mode of modes) {
+      solverBtns[mode] = byId('btn-solver-' + mode);
+    }
+  }
   for (const mode of modes) {
-    const btn = document.getElementById('btn-solver-' + mode);
+    const btn = solverBtns[mode];
     if (!btn) continue;
     btn.classList.toggle('active', mode === active);
     btn.disabled = solverPending || !switchable;
-  }
-  const note = document.getElementById('solver-note');
-  if (note) {
-    note.textContent = switchable ? (data.solverNote || '')
-      : 'Solver switching unavailable (no real env).';
   }
 }
 
 async function setSolver(mode) {
   if (solverPending) return;
   solverPending = true;
-  document.getElementById('status').textContent = '\u26A0 switching solver...';
+  byId('status').textContent = '\u26A0 switching solver...';
   try {
     const res = await fetch('/api/solver', {
       method: 'POST',
@@ -805,7 +882,7 @@ async function setSolver(mode) {
     });
     const out = await res.json();
     if (!res.ok || !out.ok) {
-      document.getElementById('status').textContent =
+      byId('status').textContent =
         '\u26A0 solver switch failed'
         + (out && out.error ? ': ' + out.error : ' (HTTP ' + res.status + ')');
     }
@@ -813,15 +890,15 @@ async function setSolver(mode) {
     await fetchFrame();
     syncPoll();
   } catch (e) {
-    document.getElementById('status').textContent = '\u26A0 ' + e.message;
+    byId('status').textContent = '\u26A0 ' + e.message;
   } finally {
     solverPending = false;
   }
 }
 
-document.getElementById('btn-solver-surrogate').onclick =
+byId('btn-solver-surrogate').onclick =
   () => setSolver('surrogate');
-document.getElementById('btn-solver-modflow').onclick =
+byId('btn-solver-modflow').onclick =
   () => setSolver('modflow');
 
 // Keyboard shortcuts
@@ -831,6 +908,11 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ─── Animation loop ───
+// Perf: the render loop re-issues /api/data every pollInterval ms. With a
+// slower server a request could still be open when the next one fired, so
+// responses piled up in a queue behind the animation loop. At most one is now
+// allowed in flight.
+let frameInFlight = false;
 let lastFetch = 0;
 function animate() {
   requestAnimationFrame(animate);
