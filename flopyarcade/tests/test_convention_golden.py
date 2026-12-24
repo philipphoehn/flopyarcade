@@ -41,17 +41,18 @@ SEED = 42
 
 
 def _modflow_binary_valid():
-    """Check if a real (non-empty) MODFLOW binary exists."""
+    """True when THIS platform has a usable MODFLOW binary.
+
+    Delegates to ``flopyarcade.fetch.artifact_ready`` so the guard and the
+    fetcher share one definition of "present". The old check scanned only the
+    ``linux``/``mac`` dirs, so a Windows run always skipped and a Linux run
+    could not tell a tracked foreign payload from its own binaries.
+    """
     try:
-        import flopyarcade
-    except ImportError:
+        from flopyarcade.fetch import artifact_ready
+    except Exception:
         return False
-    sim_dir = os.path.join(os.path.dirname(flopyarcade.__file__), 'simulators')
-    for platform_dir in ['linux', 'mac']:
-        mf = os.path.join(sim_dir, platform_dir, 'mf2005')
-        if os.path.isfile(mf) and os.path.getsize(mf) > 0 and os.access(mf, os.X_OK):
-            return True
-    return False
+    return artifact_ready('simulators')
 
 
 requires_modflow = pytest.mark.skipif(
@@ -301,6 +302,7 @@ class TestNumbaPathParity:
         finally:
             env.close()
 
+    @requires_modflow
     @requires_numba
     def test_numba_head_field_matches_direct(self):
         """1s-d head field: numba vs direct solver, max-abs-diff < 1e-3."""
@@ -326,6 +328,7 @@ class TestNumbaPathParity:
             f"numba vs MODFLOW diverged: max-abs-diff={max_diff:.6e} >= 1e-3"
         )
 
+    @requires_modflow
     @requires_numba
     def test_numba_well_cell_is_1_based_mapping(self):
         """numba must place the WEL sink at 0-based (wellCellRow-1, wellCellColumn-1).
@@ -400,6 +403,7 @@ class TestBestTravelPathAnchoring:
         finally:
             env.close()
 
+    @requires_modflow
     def test_particleY_is_anchored_for_every_backend(self):
         backends = ['numba', 'direct']
         counts = {}
@@ -430,6 +434,7 @@ class TestContinuousEnvTypesConstructAndStep:
     scalar and the documented vector form must run.
     """
 
+    @requires_modflow
     @pytest.mark.parametrize('envtype', ['1s-c', '1r-c'])
     def test_scalar_and_vector_actions_step(self, envtype):
         for action in (0, [0.5, 0.3]):
@@ -459,6 +464,7 @@ class TestContinuousEnvTypesConstructAndStep:
                 "actually solving anything"
             )
 
+    @requires_modflow
     def test_continuous_envtype_action_space_matches_handler(self):
         """The declared Box width must equal what the handler indexes.
 
@@ -497,6 +503,7 @@ class TestNumbaLivePositionConvention:
     carries the live position.
     """
 
+    @requires_modflow
     def test_spawn_values_stay_anchored_while_particle_moves(self):
         from flopyarcade import FloPyEnv
 

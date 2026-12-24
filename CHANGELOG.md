@@ -1,5 +1,50 @@
 # Changelog
 
+## [Unreleased] - simulator-artifact-autofetch
+
+### Fixed
+- **`flopyarcade-fetch` requested a release asset that does not exist.** It built
+  `<name>_<tag>.tar.gz` while `tools/publish_artifacts.py` publishes
+  `<tag>_<name>.tar.gz`, so every download failed with a 404. Verified: the
+  published `v0.8.0_simulators.tar.gz` returns HTTP 200 while the old form 404s.
+- **"Artifact already present" was answered per directory instead of per platform.**
+  `fetch_artifact()` and `verify_artifact()` treated *any* file under
+  `flopyarcade/simulators/` as present, but `win32/` and `win64/` are tracked in
+  git. On Linux and macOS a fresh checkout therefore skipped the download while its
+  own MODFLOW binaries were absent, and every MODFLOW-backed test died with
+  `FileNotFoundError`. Presence is now resolved through `artifact_ready()`, which
+  checks the current platform's required payload files.
+- **Archives were unpacked one level too deep.** The release tarballs are built
+  repo-root-relative (`flopyarcade/simulators/...`), so extracting at the target
+  directory double-nested the payload under `simulators/flopyarcade/simulators/`.
+  Extraction now stages into a temp directory and copies only the current
+  platform's subtree, which also leaves the tracked `win32`/`win64` binaries
+  untouched. `tarfile` is pinned to `filter="tar"` so the MODFLOW binaries keep
+  their executable bits under Python 3.14.
+
+### Changed
+- `verify_artifact()` now reports whether the artifact is usable **on the current
+  platform** instead of whether its directory holds any file.
+- New `ensure_artifact()`: fetches an artifact on demand and never raises, so a
+  network outage degrades to a skip instead of an error. Set
+  `FLOPYARCADE_NO_AUTO_FETCH=1` to disable fetching entirely (offline runs, or CI
+  that restores the binaries from its own cache).
+- `flopyarcade/tests/conftest.py` fetches the simulator binaries at collection
+  time, before `requires_modflow` skip markers are evaluated. This is what turns a
+  bare checkout into a run that actually exercises MODFLOW.
+- `test_convention_golden.py`: the binary guard delegates to `artifact_ready()`,
+  and the six tests that construct `FloPyEnv` unguarded now carry `@requires_modflow`.
+
+### Tested
+- New `flopyarcade/tests/test_fetch_artifacts.py` — 17 offline tests locking all
+  three defects (presence, asset naming, payload layout) without touching the
+  network, and passing both with and without `FLOPYARCADE_NO_AUTO_FETCH=1`.
+- Golden suite, measured in all three states: **20 passed / 2 skipped** with the
+  binaries present; **10 passed / 12 skipped, 0 errors** with them absent and
+  fetching disabled; and from a simulated fresh checkout the conftest hook
+  downloads the payload (59 MB) and the suite then runs **20 passed / 2 skipped**.
+- Whole `flopyarcade/tests` package still collects cleanly (3129 tests).
+
 ## [0.8.11] - 2026-12-23 - native-import-noise-guard
 
 ### Changed
