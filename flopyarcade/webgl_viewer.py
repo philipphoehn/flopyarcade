@@ -555,6 +555,32 @@ class WebGLViewer:
                 h = zbot
         return zbot + (h - zbot) * self.zexag
 
+    def _surface_lift(self) -> float:
+        """Shared upward lift of every on-surface overlay, in world units.
+
+        The contour lines, the well casing contact point, the protection-zone
+        disc and the particle drape reference all sit on the draped head
+        surface ``zBot + (head - zBot) * zExaggeration`` plus this one lift, so
+        they hover on the field identically at any exaggeration. Before this
+        single owner existed, each overlay carried its own offset (a
+        contour-only lift, a smaller zone-only lift, and none at all for the
+        casing contact) -- the visible vertical offset between the head surface
+        and the well/zone.
+
+        The frontend renders the same lift as
+        ``min(max(cellSize * 0.06, worldPerPixel() * 0.5), cellSize * 0.25)``.
+        Its half-pixel floor keeps a zoomed-out overlay readable and needs the
+        browser camera, which the backend cannot see, so the payload publishes
+        the cellSize-based core. The rendered value is never below this core
+        and never above the same cap, and every overlay reads the one function,
+        so the equality this payload reports holds on screen too.
+
+        Returns:
+            float: Lift in world units, clamped to a fraction of one cell.
+        """
+        cell = self._cell_size()
+        return float(min(max(cell * 0.06, 0.0), cell * 0.25))
+
     # ── particle paths ──
 
     def _path_from_axes(self, xs, ys, zs, heads) -> list:
@@ -690,6 +716,48 @@ class WebGLViewer:
         paths = self._current_paths(heads)
         return max(paths, key=len) if paths else []
 
+    def _particle_drape(self, heads=None) -> Optional[dict]:
+        """Draped contact of the particle's current position.
+
+        The bead is drawn at ``zBot + (head - zBot) * zExaggeration`` for its
+        own path point's head. This reports that same draped height together
+        with the ONE shared :meth:`_surface_lift` and the resulting contact,
+        so ``/api/data`` can show the particle, the well casing and the
+        protection-zone disc all resting on the head surface under the same
+        lift instead of three separate offsets.
+
+        Args:
+            heads: Head field; read from the current field when omitted.
+
+        Returns:
+            dict or None: ``x``, ``y``, ``head``, ``surfaceY``, ``lift`` and
+            ``contactY`` of the last particle stop, or ``None`` without a
+            particle or field.
+        """
+        if heads is None:
+            heads = self._current_heads()
+        if heads is None:
+            return None
+        paths = self._current_paths(heads)
+        if not paths:
+            return None
+        path = max(paths, key=len)
+        for pt in reversed(path):
+            if not isinstance(pt, (list, tuple)) or len(pt) < 2:
+                continue
+            try:
+                px, py = float(pt[0]), float(pt[1])
+            except (TypeError, ValueError):
+                continue
+            head = pt[2] if len(pt) > 2 else None
+            surf_y = self._surface_y(head)
+            lift = self._surface_lift()
+            return {'x': px, 'y': py,
+                    'head': head if isinstance(head, (int, float)) else None,
+                    'surfaceY': surf_y, 'lift': lift,
+                    'contactY': surf_y + lift}
+        return None
+
     # ── wells and protection zone ──
 
     def _well_record(self, x, y, z, q, name, heads) -> Optional[dict]:
@@ -712,8 +780,15 @@ class WebGLViewer:
         # opposite side of the domain.
         h = self._surface_head(xf, yf, heads)
         hh = h if h is not None else zf
+        surf_y = self._surface_y(hh, zf)
+        # ``lift`` is the ONE shared upward offset every on-surface overlay
+        # adds to its draped height, and ``contactY`` the resulting contact the
+        # casing stands on -- the same local head height + lift the particle
+        # and contour overlays use.
+        lift = self._surface_lift()
         return {'x': xf, 'y': yf, 'z': zf, 'h': hh,
-                'surfaceY': self._surface_y(hh, zf),
+                'surfaceY': surf_y, 'lift': lift,
+                'contactY': surf_y + lift,
                 'q': qf, 'name': str(name or '')}
 
     def _current_wells(self, heads=None) -> list:
@@ -800,6 +875,11 @@ class WebGLViewer:
                 circles.append({'cx': w['x'], 'cy': w['y'], 'r': r,
                                 'h': w.get('h'),
                                 'surfaceY': w.get('surfaceY'),
+                                # Same shared lift and contact the casing
+                                # stands on, so the disc hovers on the draped
+                                # field at the well's own on-surface height.
+                                'lift': w.get('lift'),
+                                'contactY': w.get('contactY'),
                                 'q': w.get('q', 0.0),
                                 'name': w.get('name', '')})
         if circles:
@@ -891,7 +971,12 @@ class WebGLViewer:
             "contours": self._contour_geometry(heads),
             "trajectory": max(paths, key=len) if paths else [],
             "paths": paths,
+            "particleDrape": self._particle_drape(heads),
             "cellSize": self._cell_size(),
+            # The ONE shared on-surface lift every overlay adds to its draped
+            # height, published so the payload can prove the well casing, the
+            # protection-zone disc and the particle hover identically.
+            "surfaceLift": self._surface_lift(),
             "wells": wells,
             "reward": self._state.get("reward", 0.0),
             "cumReward": self._state.get("cumReward", 0.0),
