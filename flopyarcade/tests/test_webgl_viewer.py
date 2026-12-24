@@ -660,3 +660,143 @@ class TestSolverToggle:
         assert res['changed'] is False
         assert viewer.solver_mode == 'modflow'
         assert viewer.env is env
+
+
+# ─── Contour palette parity with the 2D render (Task 1) ───
+
+class TestContourPalette:
+    """The 3D contour colours must equal what the 2D head plot draws.
+
+    render.py::renderContourLines never passes ``cmap``, ``colors`` or
+    ``edgecolors`` to ``ax.contour``, so matplotlib resolves the line colours
+    itself: for a cmap-less line contour it uses the default image colormap
+    (``rcParams['image.cmap']``) sampled once per level -- not the 10-colour
+    ``axes.prop_cycle`` the viewer used to reuse.
+    """
+
+    @staticmethod
+    def _style():
+        from flopyarcade.webgl_viewer import _contour_style
+        return _contour_style()
+
+    def test_one_colour_per_level(self):
+        style = self._style()
+        assert style['n'] == 30
+        assert len(style['colors']) == style['n']
+        assert style['alpha'] == 0.5
+
+    def test_colors_match_image_colormap_ramp(self):
+        import matplotlib
+        from matplotlib import colormaps
+        style = self._style()
+        cmap = colormaps[matplotlib.rcParams['image.cmap']]
+        ref = np.asarray(cmap(np.linspace(0.0, 1.0, style['n'])))[:, :3]
+        got = np.array([matplotlib.colors.to_rgb(c) for c in style['colors']])
+        # 8-bit hex quantisation is the only permitted difference.
+        assert np.abs(ref - got).max() <= 0.5 / 255 + 1e-9
+
+    def test_colors_are_not_the_property_cycle(self):
+        import matplotlib
+        style = self._style()
+        cycle = matplotlib.rcParams['axes.prop_cycle'].by_key().get('color') or []
+        assert len(cycle) >= 2
+        tiled = np.array([matplotlib.colors.to_rgb(cycle[i % len(cycle)])
+                          for i in range(style['n'])])
+        got = np.array([matplotlib.colors.to_rgb(c) for c in style['colors']])
+        assert np.abs(tiled - got).max() > 0.1
+
+    def test_payload_reports_colormap_provenance(self):
+        import matplotlib
+        env = _SyntheticEnv(10, 10)
+        env.reset()
+        viewer = WebGLViewer(env, port=9999)
+        ct = viewer._contour_geometry(viewer._current_heads())
+        assert ct['cmap'] == matplotlib.rcParams['image.cmap']
+        assert len(ct['colors']) == len(ct['levels'])
+
+
+# ─── Head payload serialisation (Task 4 correctness guard) ───
+
+class TestHeadsPayload:
+    def test_matches_elementwise_rounding(self):
+        from flopyarcade.webgl_viewer import _heads_payload
+        rng = np.random.default_rng(0)
+        heads = rng.normal(5.0, 2.0, (6, 5))
+        heads[1, 2] = np.nan
+        heads[3, 0] = 12.3456789
+        old = [[(None if np.isnan(v) else round(float(v), 4)) for v in row]
+               for row in heads]
+        assert _heads_payload(heads) == old
+
+
+# ─── Viewer layout contracts (Tasks 2 and 3) ───
+
+class TestViewerHTMLLayout:
+    @staticmethod
+    def _html():
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            '..', 'webgl_viewer.html')
+        with open(path) as f:
+            return f.read()
+
+    def test_solver_buttons_live_inside_controls_panel(self):
+        content = self._html()
+        start = content.index('<div id="controls">')
+        block = content[start:content.index('</div>', start)]
+        for ctl in ('btn-play', 'btn-pause', 'btn-step', 'speed-slider',
+                    'btn-solver-surrogate', 'btn-solver-modflow'):
+            assert ctl in block
+
+    def test_solver_description_text_is_gone(self):
+        content = self._html()
+        assert 'solver-panel' not in content
+        assert 'solver-note' not in content
+
+    def test_colourbar_label_present(self):
+        content = self._html()
+        assert '<div id="legend-title">hydraulic head [m]</div>' in content
+
+
+# ─── Payload transport encoding (Task 4) ───
+
+class TestPayloadTransport:
+    def test_api_data_is_gzipped_for_gzip_clients(self):
+        import gzip as _gzip
+        import http.client
+        import json
+        from flopyarcade.webgl_viewer import _GZIP_MIN_BYTES
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        env = _SyntheticEnv(64, 64)
+        env.reset()
+        viewer = WebGLViewer(env, port=0, nsteps=20)
+        srv = ThreadingHTTPServer(('127.0.0.1', 0), viewer._make_handler())
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+
+        def get(accept):
+            conn = http.client.HTTPConnection('127.0.0.1', port, timeout=30)
+            conn.request('GET', '/api/data',
+                         headers={'Accept-Encoding': accept})
+            resp = conn.getresponse()
+            body = resp.read()
+            out = (resp.getheader('Content-Encoding'),
+                   resp.getheader('Content-Length'), body)
+            conn.close()
+            return out
+
+        try:
+            enc, clen, body = get('gzip, deflate')
+            assert enc == 'gzip'
+            assert int(clen) == len(body)
+            assert len(body) > _GZIP_MIN_BYTES
+            assert json.loads(_gzip.decompress(body).decode())['heads']
+
+            enc2, clen2, plain = get('identity')
+            assert enc2 is None
+            assert int(clen2) == len(plain)
+            assert len(body) < len(plain)
+        finally:
+            srv.shutdown()
+            srv.server_close()
