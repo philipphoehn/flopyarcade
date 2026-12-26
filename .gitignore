@@ -36,3 +36,6 @@ dist/
 build/
 *.egg-info/
 _build/
+
+# unused local demo artifact (superseded by flopyarcade/render3d.py)
+flopyarcade_3d_demo.html

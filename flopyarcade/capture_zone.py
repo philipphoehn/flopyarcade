@@ -46,7 +46,7 @@ from typing import Dict, List, Optional, Tuple
 
 @dataclass
 class CaptureZone:
-    """A single capture zone (generalised helper well).
+    r"""A single capture zone (generalised helper well).
 
     Attributes:
         label: Human-readable identifier (e.g. ``"helper1"``, ``"main"``).

@@ -7,7 +7,7 @@
 
 [![PyPI](https://img.shields.io/pypi/v/flopyarcade.svg)](https://pypi.org/project/flopyarcade/)
 [![Tests](https://github.com/philipphoehn/flopyarcade/actions/workflows/test.yml/badge.svg)](https://github.com/philipphoehn/flopyarcade/actions)
-[![Coverage](https://codecov.io/gh/philipphoehn/flopyarcade/branch/master/graph/badge.svg)](https://codecov.io/gh/philipphoehn/flopyarcade)
+[![Coverage](https://codecov.io/gh/philipphoehn/flopyarcade/branch/main/graph/badge.svg)](https://codecov.io/gh/philipphoehn/flopyarcade)
 [![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-GPLv3-green.svg)](LICENSE)
 [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/philipphoehn/flopyarcade/master)

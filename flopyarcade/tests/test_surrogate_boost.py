@@ -419,7 +419,7 @@ class TestIntegrationRealEnv:
         assert np.isfinite(rew)
 
         print(f"  Fast: {t_fast*1000:.2f}ms, Real: {t_real*1000:.2f}ms")
-        print(f"  Both modes produced finite rewards and valid observations")
+        print("  Both modes produced finite rewards and valid observations")
 
 
 if __name__ == '__main__':
