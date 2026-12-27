@@ -1096,3 +1096,100 @@ console.log(JSON.stringify({ n: ys.length, verts: verts,\n  uniq: new Set(ys.map
         want = self.ZBOT + (self.H0 - self.ZBOT) * self.ZEXAG + self.LIFT
         bad = [(v[2], want) for v in out['verts'] if abs(v[2] - want) > 1e-9]
         assert not bad, bad[:3]
+
+
+# ─── Protection zone boundary ring (ring task) ───
+
+class TestProtectionZoneRing:
+    """The protection zone must be a BOUNDARY RING, not a filled disc.
+
+    The old zone was a filled radial disc (and before that a flat
+    CircleGeometry). A protection zone is a boundary, so only the outline is
+    drawn: a thin annulus ribbon whose outer edge sits exactly on the zone
+    radius (= env.wellRadius), with every vertex draped onto the head surface
+    through the SAME shared ``drapeYAt()``/``surfaceLift()`` sampler the well
+    casing and particle use.
+
+    These tests pin that contract at the source and pure-math level without
+    re-deriving the drape (already covered by ``TestZoneDrapePerVertex``).
+    """
+
+    @staticmethod
+    def _html():
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            '..', 'webgl_viewer.html')
+        with open(path) as f:
+            return f.read()
+
+    @staticmethod
+    def _extract(content, name):
+        """One top-level ``function NAME(...) { ... }`` block, brace matched."""
+        head = 'function %s(' % name
+        start = content.index(head)
+        depth = 0
+        for k in range(content.index('{', start), len(content)):
+            if content[k] == '{':
+                depth += 1
+            elif content[k] == '}':
+                depth -= 1
+                if depth == 0:
+                    return content[start:k + 1]
+        raise AssertionError('unterminated function %s' % name)
+
+    def test_zone_geometry_is_ribbon_not_filled_disc(self):
+        """The old radial-fill-from-centre loop must be gone."""
+        content = self._html()
+        # The ring is built by fillZoneRing over ZONE_ROWS radial rows.
+        assert 'fillZoneRing' in content, 'fillZoneRing owner missing'
+        assert 'const ZONE_ROWS = 2' in content, 'ZONE_ROWS ribbon constant missing'
+        # makeZoneGeometry must be called with explicit rows, not a disc default.
+        assert 'makeZoneGeometry(ZONE_ROWS)' in content
+        # The old filled disc looped r from 0 (centre) outward; that must be gone.
+        assert 'for (let r = 0; r <= ZONE_RINGS' not in content,  'old radial-fill disc loop still present'
+
+    def test_zone_band_is_thin_boundary_ring(self):
+        """Pure-math pin: outer edge on the radius, band thin, no centre."""
+        funcs = ('zoneBandWidth', 'zoneRingRadii')
+        js = '\n'.join(self._extract(self._html(), n) for n in funcs)
+        script = """
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+__JS__
+const cases = [
+  { r: 8.0,   cellSize: 1.0,  wxpp: 0.1 },
+  { r: 2.83,  cellSize: 0.5,  wxpp: 0.05 },
+  { r: 800.0, cellSize: 10.0, wxpp: 1.0 },
+];
+const out = cases.map((c) => {
+  const band = zoneBandWidth(c.r, c.cellSize, c.wxpp);
+  const radii = zoneRingRadii(c.r, band);
+  return { r: c.r, band, inner: radii[0], outer: radii[1] };
+});
+console.log(JSON.stringify(out));
+""".replace('__JS__', js)
+        import json
+        import shutil
+        import subprocess
+        node = shutil.which('node')
+        if node is None:
+            pytest.skip('node is not installed')
+        proc = subprocess.run([node, '-e', script],
+                              capture_output=True, text=True, timeout=30)
+        assert proc.returncode == 0, proc.stderr
+        results = json.loads(proc.stdout.strip().splitlines()[-1])
+        for item in results:
+            r = item['r']
+            # Outer edge must sit exactly on the zone radius.
+            assert abs(item['outer'] - r) < 1e-9,  "outer != radius: %s" % item
+            # Inner edge must be strictly positive (no centre vertex / fill).
+            assert item['inner'] > 0, "inner <= 0 (centre fill?): %s" % item
+            # Band must be a thin fraction of the radius, never half of it.
+            assert 0 < item['band'] < r * 0.5,  "band not a thin boundary: %s" % item
+
+    def test_zone_ring_drapes_through_shared_sampler(self):
+        """fillZoneRing must route every vertex through drapeYAt (source pin)."""
+        content = self._html()
+        fn = self._extract(content, 'fillZoneRing')
+        assert 'drapeYAt(' in fn,  'fillZoneRing does not call the shared drapeYAt sampler'
+        # The per-frame update must delegate to fillZoneRing, not rebuild a disc.
+        update = content[content.index('function updateSurface('):]
+        assert 'fillZoneRing(' in update,  'updateSurface does not delegate to fillZoneRing'

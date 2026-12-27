@@ -309,22 +309,30 @@ for (let i = 0; i < MAX_WELLS; i++) {
   wellMeshes.push(well);
 }
 
-// Protection zone: a filled, translucent disc DRAPED onto the head field
-// (TASK 1). The old flat CircleGeometry could only sit at the zone centre's
-// head height, so at zExaggeration = 10 its rim floated above the surface on
-// the rising side and sank into it on the falling side. The disc is now a
-// radial grid whose vertices are rebuilt every frame in world space, each one
-// lifted onto the rendered surface by drapeYAt().
+// Protection zone: a thin BOUNDARY RING DRAPED onto the head field.
+// This used to be a filled radial disc (and before that a flat CircleGeometry
+// pinned to the zone centre's head height, which floated on the rising side of
+// the cone and sank into the falling side at zExaggeration = 10). A protection
+// zone is a boundary, not an area, so the fill is gone: what remains is a
+// narrow annulus ribbon whose OUTER edge sits exactly at radius = wellRadius.
+// Like every other on-surface overlay, each vertex is rebuilt in world space
+// every frame and lifted onto the rendered mesh by drapeYAt() plus the ONE
+// shared surfaceLift(), so the ring traces the cone depression.
 const MAX_RINGS = 8;
-const ZONE_RINGS = 10;   // radial subdivisions
-const ZONE_SEGS = 64;    // angular subdivisions
-function makeZoneGeometry() {
+const ZONE_SEGS = 64;    // angular subdivisions of the ribbon
+const ZONE_ROWS = 2;     // radial rows: inner edge (radius - band), outer edge
+function makeZoneGeometry(rows) {
   const geo = new THREE.BufferGeometry();
-  const verts = (ZONE_RINGS + 1) * (ZONE_SEGS + 1);
+  // Closed ribbon topology: quads between CONSECUTIVE radial rows only. There
+  // is no centre vertex and no radial span across the interior, so this
+  // geometry cannot fill the zone. Column ZONE_SEGS repeats the angle of
+  // column 0, which is what closes the loop without a seam.
+  const n = Math.max(rows | 0, 2);
+  const verts = n * (ZONE_SEGS + 1);
   geo.setAttribute('position',
                   new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
   const idx = [];
-  for (let r = 0; r < ZONE_RINGS; r++) {
+  for (let r = 0; r < n - 1; r++) {
     for (let s = 0; s < ZONE_SEGS; s++) {
       const a = r * (ZONE_SEGS + 1) + s;
       const b = a + ZONE_SEGS + 1;
@@ -332,19 +340,67 @@ function makeZoneGeometry() {
     }
   }
   geo.setIndex(idx);
+  geo.userData.radialRows = n;
   return geo;
+}
+
+// Radial thickness of the boundary ribbon. It is an outline, so it must stay
+// thin next to the zone (it may never eat into the interior) while remaining a
+// few screen pixels wide when zoomed out -- the same pixel-floor reasoning
+// that keeps the well casing and the particle beads visible.
+function zoneBandWidth(radius, cellSize, wxpp) {
+  const r = isNum(radius) ? radius : 0;
+  if (!(r > 0)) return 0;
+  const want = Math.max(cellSize * 0.35, wxpp * 3.0);
+  return Math.min(Math.max(want, wxpp), r * 0.45);
+}
+
+// The radii the ring is built from: the outer edge exactly on the zone
+// boundary radius (= env.wellRadius for the main well), the inner edge one
+// band inside it. Returns the outer radius unchanged so the ring traces the
+// boundary rather than an offset copy of it.
+function zoneRingRadii(radius, band) {
+  const r = isNum(radius) ? radius : 0;
+  const b = Math.min(Math.max(isNum(band) ? band : 0, 0), r);
+  return [r - b, r];
+}
+
+// Place every ribbon vertex of one zone ring. Planar radius comes from
+// `radii` around (cx, cy); the height comes from the SAME shared on-surface
+// drape the well casing, the contour lines and the particle use -- the
+// triangle-exact head sample at each vertex plus the one shared lift -- so the
+// boundary rests on the draped head field instead of on the zone centre's
+// single head height.
+function fillZoneRing(geo, cx, cy, radii, zBot, zExag, lift, fallback) {
+  const posAttr = geo.attributes.position;
+  const rows = geo.userData.radialRows;
+  for (let r = 0; r < rows; r++) {
+    const rad = radii[r];
+    for (let s = 0; s <= ZONE_SEGS; s++) {
+      const ang = (2 * Math.PI * s) / ZONE_SEGS;
+      const px = cx + rad * Math.cos(ang);
+      const py = cy + rad * Math.sin(ang);
+      const draped = drapeYAt(px, py, zBot, zExag, fallback);
+      const y = (isNum(draped) ? draped : headY(fallback, zBot, zExag)) + lift;
+      const o = (r * (ZONE_SEGS + 1) + s) * 3;
+      posAttr.array[o] = worldXOf(px);
+      posAttr.array[o + 1] = y;
+      posAttr.array[o + 2] = worldZOf(py);
+    }
+  }
+  posAttr.needsUpdate = true;
 }
 const ringMeshes = [];
 for (let i = 0; i < MAX_RINGS; i++) {
   const ring = new THREE.Mesh(
-    makeZoneGeometry(),
+    makeZoneGeometry(ZONE_ROWS),
     new THREE.MeshBasicMaterial({
-      color: 0x00ffcc, transparent: true, opacity: 0.35,
+      color: 0x00ffcc, transparent: true, opacity: 0.55,
       side: THREE.DoubleSide, depthWrite: false
     })
   );
   // World-space positions change every frame, so a cached bounding sphere
-  // would cull the disc at the wrong time.
+  // would cull the ring at the wrong time.
   ring.frustumCulled = false;
   ring.visible = false;
   scene.add(ring);
@@ -732,39 +788,29 @@ function updateSurface(data) {
   // Legend (D7: only set if not yet cached)
   if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
 
-  // ─── Protection zone: translucent disc draped onto the head field ───
-  // Every vertex is placed in world space and lifted onto the rendered
-  // surface, so the disc follows the curved field instead of resting on the
-  // zone centre's single head height (TASK 1).
+  // ─── Protection zone: boundary RING draped onto the head field ───
+  // Only the boundary is drawn. The ribbon's outer edge sits exactly on the
+  // zone radius (env.wellRadius) and its inner edge one band inside it, so the
+  // interior is left open instead of filled by a disc.
+  // Every ribbon vertex is placed in world space and lifted onto the rendered
+  // surface through the SAME shared on-surface drape the well casing uses --
+  // the triangle-exact head sample plus the one shared lift -- so the ring
+  // traces the cone depression with no air gap and no burial (TASK 1).
   for (let i = 0; i < MAX_RINGS; i++) {
     const ring = ringMeshes[i];
     if (i >= circles.length) { if (ring.visible) ring.visible = false; continue; }
     const c = circles[i];
     const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
     const fallback = isNum(c.h) ? c.h : headMax;
-    // Shared lift: the disc hovers on the draped field at the SAME offset the
+    // Shared lift: the ring rests on the draped field at the SAME offset the
     // well casing contact point and the contour lines use, so every on-surface
     // overlay sits on the head field identically -- no gap, no burial.
     const lift = surfaceLift();
-    const posAttr = ring.geometry.attributes.position;
-    for (let r = 0; r <= ZONE_RINGS; r++) {
-      const rad = (radius * r) / ZONE_RINGS;
-      for (let s = 0; s <= ZONE_SEGS; s++) {
-        const ang = (2 * Math.PI * s) / ZONE_SEGS;
-        const px = c.cx + rad * Math.cos(ang);
-        const py = c.cy + rad * Math.sin(ang);
-        const draped = drapeYAt(px, py, zBot, zExag, fallback);
-        const y = (isNum(draped) ? draped : headY(fallback, zBot, zExag)) + lift;
-        const o = (r * (ZONE_SEGS + 1) + s) * 3;
-        posAttr.array[o] = worldXOf(px);
-        posAttr.array[o + 1] = y;
-        posAttr.array[o + 2] = worldZOf(py);
-      }
-    }
-    posAttr.needsUpdate = true;
-    // Perf: computeBoundingSphere() re-swept every draped vertex each frame
-    // (8 rings x 715 vertices). The rings are frustumCulled = false and the
-    // scene raycasts nothing, so nothing consumes the bounding sphere.
+    const band = zoneBandWidth(radius, cellSize, wxpp);
+    fillZoneRing(ring.geometry, c.cx, c.cy, zoneRingRadii(radius, band),
+                 zBot, zExag, lift, fallback);
+    // Perf: the ribbon is frustumCulled = false and nothing raycasts the scene,
+    // so no bounding sphere is recomputed for these per-frame world positions.
     ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
     ring.visible = true;
   }
