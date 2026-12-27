@@ -716,7 +716,7 @@ class WebGLViewer:
         paths = self._current_paths(heads)
         return max(paths, key=len) if paths else []
 
-    def _particle_drape(self, heads=None) -> Optional[dict]:
+    def _particle_drape(self, heads=None, paths=None) -> Optional[dict]:
         """Draped contact of the particle's current position.
 
         The bead is drawn at ``zBot + (head - zBot) * zExaggeration`` for its
@@ -738,7 +738,8 @@ class WebGLViewer:
             heads = self._current_heads()
         if heads is None:
             return None
-        paths = self._current_paths(heads)
+        if paths is None:
+            paths = self._current_paths(heads)
         if not paths:
             return None
         path = max(paths, key=len)
@@ -854,7 +855,7 @@ class WebGLViewer:
             r = 0.0
         return r if r > 0.0 else float(fallback)
 
-    def _protection_zone(self) -> dict:
+    def _protection_zone(self, wells=None) -> dict:
         """Protection-zone circles built from the real well geometry.
 
         The env exposes no ``protection_zone`` attribute. The 2D render
@@ -865,8 +866,10 @@ class WebGLViewer:
         fallback = 3.0 * self._cell_size()
         hr = self._radius(getattr(self.env, 'helperWellRadius', None), fallback)
         wr = self._radius(getattr(self.env, 'wellRadius', None), fallback)
+        if wells is None:
+            wells = self._current_wells()
         circles = []
-        for w in self._current_wells():
+        for w in wells:
             r = hr if str(w.get('name', '')).startswith('hw') else wr
             if r > 0.0:
                 # ``surfaceY`` is the head surface height at this well's planar
@@ -971,7 +974,7 @@ class WebGLViewer:
             "contours": self._contour_geometry(heads),
             "trajectory": max(paths, key=len) if paths else [],
             "paths": paths,
-            "particleDrape": self._particle_drape(heads),
+            "particleDrape": self._particle_drape(heads, paths),
             "cellSize": self._cell_size(),
             # The ONE shared on-surface lift every overlay adds to its draped
             # height, published so the payload can prove the well casing, the
@@ -980,7 +983,7 @@ class WebGLViewer:
             "wells": wells,
             "reward": self._state.get("reward", 0.0),
             "cumReward": self._state.get("cumReward", 0.0),
-            "protectionZone": self._protection_zone(),
+            "protectionZone": self._protection_zone(wells),
             "solver": self.solver_mode,
             "solverModes": list(SOLVER_MODES),
             "solverSwitchable": self._env_factory is not None,

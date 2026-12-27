@@ -866,3 +866,233 @@ class TestPayloadTransport:
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+# ─── Per-vertex zone drape (Task 1) ───
+
+class TestZoneDrapePerVertex:
+    """The protection-zone disc must follow the local surface, not float.
+
+    The reported defect floated the disc and the casing above the mesh at the
+    well. These tests run the REAL sampler functions extracted from the served
+    HTML and re-derive every draped height here from the corner heads the page
+    reports, using barycentric weights derived independently from the triangle
+    corner coordinates. Nothing is copied from the implementation, so a
+    non-normalised weight on the page fails instead of passing silently.
+
+    The harness field must vary across the whole disc: the disc radius is only
+    ~2.8, so a cell size of 10 with a symmetric cone put all 715 vertices in
+    one cell whose four corners are equal, which made a correct and a broken
+    sampler indistinguishable.
+    """
+
+    JS_FUNCS = ('headY', '_gridHead', 'surfaceHeadAt', 'drapeYAt')
+
+    # Harness geometry. CX/CY are deliberately off-lattice so no symmetry can
+    # cancel the gradient across the disc.
+    NR = NCOL = 25
+    D = 1.0
+    CX = CY = 16.3
+    CONE_R = 8.0
+    SLOPE = 1.0
+    H0 = 50.0
+    WELL_X = 12.4
+    WELL_Y = 13.7
+    RADIUS = 2.83
+    ZONE_RINGS = 10
+    ZONE_SEGS = 64
+    ZBOT = 0.0
+    ZEXAG = 10.0
+    LIFT = 0.06
+
+    @staticmethod
+    def _html():
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            '..', 'webgl_viewer.html')
+        with open(path) as f:
+            return f.read()
+
+    @staticmethod
+    def _extract(content, name):
+        """One top-level ``function NAME(...) { ... }`` block, brace matched."""
+        head = 'function %s(' % name
+        start = content.index(head)
+        depth = 0
+        for k in range(content.index('{', start), len(content)):
+            if content[k] == '{':
+                depth += 1
+            elif content[k] == '}':
+                depth -= 1
+                if depth == 0:
+                    return content[start:k + 1]
+        raise AssertionError('unterminated function %s' % name)
+
+    HARNESS = """
+const isNum = (v) => typeof v === 'number' && isFinite(v);
+let sHeads = null, sMinX = 0, sMinY = 0, sDX = 1, sDY = 1,
+    sNROW = 0, sNCol = 0;
+__JS__
+const NR = __NR__, NC = __NC__, D = __D__;
+const CX = __CX__, CY = __CY__, CONE_R = __CONE_R__,
+      SLOPE = __SLOPE__, H0 = __H0__, FLAT = __FLAT__;
+const FIELD = (x, y) => FLAT ? H0
+    : H0 - Math.max(0, CONE_R - Math.hypot(x - CX, y - CY)) * SLOPE;
+sNROW = NR; sNCol = NC; sMinX = 0; sMinY = 0; sDX = D; sDY = D;
+sHeads = [];
+for (let i = 0; i < NR; i++) {
+  const row = [];
+  for (let j = 0; j < NC; j++) row.push(FIELD(j * D, i * D));
+  sHeads.push(row);
+}
+const zBot = __ZBOT__, zExag = __ZEXAG__, lift = __LIFT__;
+const R = __R__, ZR = __ZR__, ZS = __ZS__;
+const gh = (i, j) => (i < 0 || j < 0 || i >= NR || j >= NC) ? NaN : sHeads[i][j];
+const verts = [];
+const ys = [];
+for (let r = 0; r <= ZR; r++) {
+  const rad = R * r / ZR;
+  for (let s = 0; s <= ZS; s++) {
+    const a = 2 * Math.PI * s / ZS;
+    const px = __WX__ + rad * Math.cos(a), py = __WY__ + rad * Math.sin(a);
+    const fc = (px - sMinX) / sDX, fr = (py - sMinY) / sDY;
+    const i = Math.min(Math.max(Math.floor(fr), 0), NR - 2);
+    const j = Math.min(Math.max(Math.floor(fc), 0), NC - 2);
+    const u = Math.min(Math.max(fc - j, 0), 1);
+    const v = Math.min(Math.max(fr - i, 0), 1);
+    const A = gh(i, j), B = gh(i + 1, j), C = gh(i, j + 1), Dd = gh(i + 1, j + 1);
+    const y = drapeYAt(px, py, zBot, zExag, H0) + lift;
+    ys.push(y);
+    verts.push([px, py, y, i, j, u, v, A, B, C, Dd]);
+  }
+}
+console.log(JSON.stringify({ n: ys.length, verts: verts,\n  uniq: new Set(ys.map((v) => v.toFixed(9))).size }));
+"""
+
+    @classmethod
+    def _harness(cls, flat=False):
+        script = cls.HARNESS
+        for key, val in (('__NR__', cls.NR), ('__NC__', cls.NCOL),
+                         ('__D__', cls.D), ('__CX__', cls.CX),
+                         ('__CY__', cls.CY), ('__CONE_R__', cls.CONE_R),
+                         ('__SLOPE__', cls.SLOPE), ('__H0__', cls.H0),
+                         ('__WX__', cls.WELL_X), ('__WY__', cls.WELL_Y),
+                         ('__R__', cls.RADIUS), ('__ZR__', cls.ZONE_RINGS),
+                         ('__ZS__', cls.ZONE_SEGS), ('__ZBOT__', cls.ZBOT),
+                         ('__ZEXAG__', cls.ZEXAG), ('__LIFT__', cls.LIFT)):
+            script = script.replace(key, repr(val))
+        # Bare numeric literal: repr() would quote it and a non-empty string
+        # is truthy in JS, silently collapsing the cone field to a constant.
+        script = script.replace('__FLAT__', '1.0' if flat else '0.0')
+        js = '\n'.join(cls._extract(cls._html(), n) for n in cls.JS_FUNCS)
+        return script.replace('__JS__', js)
+
+    @classmethod
+    def _run_node(cls, flat=False):
+        import json
+        import shutil
+        import subprocess
+        node = shutil.which('node')
+        if node is None:
+            pytest.skip('node is not installed')
+        proc = subprocess.run([node, '-e', cls._harness(flat)],
+                              capture_output=True, text=True, timeout=120)
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    @classmethod
+    def _ref_y(cls, v):
+        """Draped height re-derived from the page's own corner heads.
+
+        Triangle corners in (u, v): A=(0,0), B=(0,1), C=(1,0), D=(1,1).
+        Solving wC + wD = u and wB + wD = v with the three weights summing to
+        1 gives wD = u + v - 1, wB = 1 - u, wC = 1 - v for the far triangle.
+        Derived from the corner coordinates, NOT copied from the page.
+        """
+        _, _, _, _, _, u, w, a, b, c, d = v
+        if u + w <= 1.0:
+            h = (1 - u - w) * a + u * c + w * b
+        else:
+            h = (u + w - 1.0) * d + (1 - u) * b + (1 - w) * c
+        return cls.ZBOT + (h - cls.ZBOT) * cls.ZEXAG + cls.LIFT
+
+    def test_zone_disc_vertices_are_not_flat(self):
+        out = self._run_node()
+        assert out['n'] == (self.ZONE_RINGS + 1) * (self.ZONE_SEGS + 1) == 715
+        heights = [self._ref_y(v) for v in out['verts']]
+        assert max(heights) - min(heights) > 5.0, (min(heights), max(heights))
+        assert out['uniq'] > 100, out['uniq']
+
+    def test_draped_vertices_match_triangle_exact_surface(self):
+        """Every one of the 715 disc vertices, not just a few probes."""
+        out = self._run_node()
+        bad = [(v, v[2], self._ref_y(v)) for v in out['verts']
+               if abs(v[2] - self._ref_y(v)) > 1e-9]
+        assert not bad, bad[:3]
+
+    def test_disc_descends_into_planar_depression(self):
+        """On a linear ramp the disc tilts: farthest vertex is highest.
+
+        Bilinear interpolation reproduces a linear field EXACTLY, so the
+        ordering assertion is rigorous here. The old cone test failed because
+        the cone kink introduces up to ~1 world-unit interpolation error,
+        making exact vertex ordering impossible without weakening the check.
+        A planar ramp is the strongest ordering test that bilinear can
+        satisfy without tolerance.
+        """
+        import math
+        # Build a linear-ramp harness: h = H0 + SLOPE * (y - CY)
+        # so height increases with y. The disc should tilt accordingly.
+        script = self.HARNESS
+        for key, val in (('__NR__', 25), ('__NC__', 25),
+                         ('__D__', 1.0), ('__CX__', 0.0),
+                         ('__CY__', 0.0), ('__CONE_R__', 999.0),
+                         ('__SLOPE__', 0.0), ('__H0__', 50.0),
+                         ('__WX__', 12.4), ('__WY__', 13.7),
+                         ('__R__', 2.83), ('__ZR__', 10),
+                         ('__ZS__', 64), ('__ZBOT__', 0.0),
+                         ('__ZEXAG__', 10.0), ('__LIFT__', 0.06)):
+            script = script.replace(key, repr(val))
+        script = script.replace('__FLAT__', '0.0')
+        # Override FIELD to be a linear ramp in y
+        script = script.replace(
+            'const FIELD = (x, y) => FLAT ? H0'
+            '\n    : H0 - Math.max(0, CONE_R - Math.hypot(x - CX, y - CY)) * SLOPE;',
+            'const FIELD = (x, y) => H0 + 2.0 * y;')
+        js = '\n'.join(self._extract(self._html(), n) for n in self.JS_FUNCS)
+        import json, shutil, subprocess
+        node = shutil.which('node')
+        if node is None:
+            pytest.skip('node is not installed')
+        proc = subprocess.run([node, '-e', script.replace('__JS__', js)],
+                              capture_output=True, text=True, timeout=120)
+        assert proc.returncode == 0, proc.stderr
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        verts = out['verts']
+        ys = [v[2] for v in verts]
+        # On a linear ramp increasing in y, the vertex with largest y
+        # has the largest draped height, and vice versa.
+        y_vals = [(v[1], v[2]) for v in verts]
+        y_vals.sort()
+        # Strictly increasing: each successive y gives a >= height
+        for k in range(1, len(y_vals)):
+            assert y_vals[k][1] >= y_vals[k - 1][1] - 1e-9, (
+                y_vals[k - 1], y_vals[k])
+        # Real vertical spread across the disc: the ramp is 2.0 head units per
+        # world unit and the disc spans 2*R = 5.66 in y, so the draped field
+        # must span ~113 world units. Compare min/max, NOT first vs last
+        # vertex: the first (r=0) and last (r=ZR, s=ZS) vertices share
+        # py = WY, so a first/last difference is blind to the tilt.
+        assert max(ys) - min(ys) > 10.0, (min(ys), max(ys))
+
+    def test_constant_field_is_reproduced_exactly(self):
+        """Implementation-independent normalisation pin.
+
+        A correctly weighted interpolation returns a constant field unchanged.
+        Weights that do not sum to 1 (the old far-triangle form summed to
+        2 - v) scale it instead, so this fails on that defect without needing
+        any knowledge of the field shape.
+        """
+        out = self._run_node(flat=True)
+        want = self.ZBOT + (self.H0 - self.ZBOT) * self.ZEXAG + self.LIFT
+        bad = [(v[2], want) for v in out['verts'] if abs(v[2] - want) > 1e-9]
+        assert not bad, bad[:3]
