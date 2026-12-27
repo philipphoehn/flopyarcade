@@ -39,3 +39,6 @@ _build/
 
 # unused local demo artifact (superseded by flopyarcade/render3d.py)
 flopyarcade_3d_demo.html
+
+# unused render verification screenshot (no references anywhere in repo)
+sbs_modflow_vs_surrogate.png
