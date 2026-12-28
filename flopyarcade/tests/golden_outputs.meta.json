@@ -1,0 +1,246 @@
+{
+  "_comment": "Provenance for golden_outputs.json. Lives in a sidecar because test_regression.py derives its environment types from the top-level keys of golden_outputs.json; an extra key there would become a bogus environment type. Also records the observation width per environment so shape drift is caught.",
+  "regenerate": "python -m pytest flopyarcade/tests/test_regression.py --update-golden",
+  "tolerance": 1e-06,
+  "generated_with": {
+    "numpy": null,
+    "python": "3.11",
+    "note": "Record the exact versions here when regenerating; the oracle is only reproducible with the same stack."
+  },
+  "semantics": {
+    "steps": "One entry per env.step() call in a deterministic episode.",
+    "terminated": "Environment-reported terminal state.",
+    "truncated": "Environment-reported truncation (time limit).",
+    "reward": "Reward for the action taken at that step, compared within `tolerance`."
+  },
+  "environments": {
+    "0s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        30
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "c274a773e5ef245ba3ef93796f7721c7119eaf225d9e567405a6eb0ef078071d",
+      "obs_width": 1277
+    },
+    "1r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        2
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "6be65d457f41a9b9242b9e033c2a06aee16d7732887d9682320059a93d602a0a",
+      "obs_width": 25
+    },
+    "1r-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "6be65d457f41a9b9242b9e033c2a06aee16d7732887d9682320059a93d602a0a",
+      "obs_width": 25
+    },
+    "1s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        2
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "c008dbe7ccfccb1b0c3580e22aa8fca433e26ba5bd9f4c855bb92d5d51e73cf8",
+      "obs_width": 25
+    },
+    "1s-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "c008dbe7ccfccb1b0c3580e22aa8fca433e26ba5bd9f4c855bb92d5d51e73cf8",
+      "obs_width": 25
+    },
+    "2r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        2
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "c61f42d186787c5013bd346da2285a28561bbbd5b78348b5e26b1954857bdbc8",
+      "obs_width": 24
+    },
+    "2r-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "c61f42d186787c5013bd346da2285a28561bbbd5b78348b5e26b1954857bdbc8",
+      "obs_width": 24
+    },
+    "2s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        2
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "12d99271140292b0b8f40fffc07765ad5ba0ed2d726e5ab58c1294236aa8c2cf",
+      "obs_width": 24
+    },
+    "2s-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "12d99271140292b0b8f40fffc07765ad5ba0ed2d726e5ab58c1294236aa8c2cf",
+      "obs_width": 24
+    },
+    "3r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        4
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "fc2f25e569b659350ff5cd6ff8183a1e9e2b7bfb10b6f027c4a96ef63e4f019d",
+      "obs_width": 25
+    },
+    "3r-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "fc2f25e569b659350ff5cd6ff8183a1e9e2b7bfb10b6f027c4a96ef63e4f019d",
+      "obs_width": 25
+    },
+    "3s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        4
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "27a2639785476fac6d2aebbf9454d763c7e8143532cfa5962b32ce1c808ba831",
+      "obs_width": 25
+    },
+    "3s-d": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "discrete",
+      "action_space_shape": [],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "27a2639785476fac6d2aebbf9454d763c7e8143532cfa5962b32ce1c808ba831",
+      "obs_width": 25
+    },
+    "4r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        80
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "b5cf54b322459fa9556d3e2cc8b46eb39cc51700c685617e65bd934f00ff845a",
+      "obs_width": 101
+    },
+    "4s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        80
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "11626fd863d62103012507a0bab472ed349a1236b71533ac4de0954f4a0dc3ee",
+      "obs_width": 101
+    },
+    "5r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        40
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "b5cf54b322459fa9556d3e2cc8b46eb39cc51700c685617e65bd934f00ff845a",
+      "obs_width": 101
+    },
+    "5s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        40
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "11626fd863d62103012507a0bab472ed349a1236b71533ac4de0954f4a0dc3ee",
+      "obs_width": 101
+    },
+    "5s-c-cost": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        40
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "9a7f40deabcd29c82ca6c3e80c912a845b00d5cc02197a9567009c508eea4ada",
+      "obs_width": 101
+    },
+    "6r-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        120
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "b5cf54b322459fa9556d3e2cc8b46eb39cc51700c685617e65bd934f00ff845a",
+      "obs_width": 101
+    },
+    "6s-c": {
+      "n_steps": 5,
+      "seed": 42,
+      "actionType": "continuous",
+      "action_space_shape": [
+        120
+      ],
+      "ends_terminated": false,
+      "ends_truncated": false,
+      "rewards_sha256": "11626fd863d62103012507a0bab472ed349a1236b71533ac4de0954f4a0dc3ee",
+      "obs_width": 101
+    }
+  }
+}
