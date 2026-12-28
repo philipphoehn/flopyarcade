@@ -1,0 +1,27 @@
+# Codecov configuration.
+#
+# Flags separate the tiers so a missing tier is visible instead of silently
+# shrinking the measurement. The status checks are posted as real commit
+# statuses but marked informational, because no measured baseline exists on
+# main yet: setting a numeric threshold before that baseline exists would
+# redden CI on a guess. Once main has a measured figure, flip `informational`
+# to false and set `target` to that number minus a small, deliberate margin.
+coverage:
+  range: "70..100"
+  precision: 2
+  status:
+    project:
+      default:
+        informational: true
+        target: "auto"
+    patch:
+      default:
+        informational: true
+    changes: false
+
+comment:
+  layout: "diff, flags"
+  require_base: false
+
+github_checks:
+  annotations: false

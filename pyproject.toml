@@ -72,6 +72,9 @@ dev = [
 	"pytest",
 	"pytest-cov",
 	"coverage",
+	# Declared explicitly: test_simulator_abi.py reads dependency constraints
+	# with it. Relying on a transitive install made that check skip vacuously.
+	"packaging >= 23",
 ]
 
 [tool.setuptools.packages.find]
@@ -89,6 +92,10 @@ exclude = ["BRANCH_ANALYSIS*", "mac-build*", "tools*", "examples*", "docs*"]
 
 
 [tool.pytest.ini_options]
+# Any xfail without an explicit strict=False is strict: an unexpected XPASS
+# fails the run instead of silently passing forever. The known physics-gap
+# xfails opt out explicitly and must cite PARITY_NOTES.md.
+xfail_strict = true
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
 ]
