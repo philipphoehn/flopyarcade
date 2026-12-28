@@ -1,5 +1,5 @@
 """Tests to increase agent.py coverage from 50% to 85%+.
-All heavy dependencies (tensorflow, flopy, pathos, gymnasium) are mocked.
+All heavy dependencies (tensorflow, flopy, gymnasium) are mocked.
 No actual training or MODFLOW is run.
 """
 import os
