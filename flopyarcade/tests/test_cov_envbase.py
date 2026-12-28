@@ -1547,9 +1547,11 @@ class TestFigToArray:
         env = make_env()
         fig = MagicMock()
         fig.canvas.get_width_height.return_value = (10, 20)
-        fig.canvas.tostring_argb.return_value = b'\x00' * 800
-        with patch.object(_mod, 'frombuffer', side_effect=lambda buf, dtype: np.zeros(800, dtype=np.uint8)):
-            result = RenderMixin.figToArray(env, fig)
+        # figToArray reads canvas.buffer_rgba(); 10*20*4 = 800 RGBA bytes.
+        fig.canvas.buffer_rgba.return_value = bytes(800)
+        result = RenderMixin.figToArray(env, fig)
+        assert result.shape == (20, 10, 4)
+        assert result.dtype == np.uint8
 
 
 # ============================================================================
