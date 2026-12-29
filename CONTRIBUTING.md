@@ -30,6 +30,68 @@ pytest flopyarcade/tests/ -m "not slow" --cov=flopyarcade --cov-report=term-miss
 pytest flopyarcade/tests/test_actions_bar.py -v
 ```
 
+## CI gate
+
+Pull requests and pushes to `main` run the gate in `.github/workflows/test.yml`.
+The status check literally named `test` is the only one `main` requires.
+
+| Job | Trigger | Blocks merge | Purpose |
+| --- | --- | --- | --- |
+| Lint and static gate | PR, push | yes | `ruff` plus `tools/check_test_hygiene.py` |
+| Tests (fast) | PR, push | yes | everything not marked `slow`, emits `coverage-fast.xml` |
+| Tests (isolated mocks) | PR, push | yes | render and env-base coverage tests in isolation |
+| `test` | PR, push | **yes, required check** | asserts every required job concluded `success` |
+| Flake detection (advisory) | PR | no | runs the fast tier twice and compares failures |
+| Coverage report | PR, push | no | verifies a real report exists, then uploads to Codecov |
+| Post-merge gate (slow tier) | push, nightly, dispatch | no | runs `-m slow` on `main` after the merge |
+| Post-merge alarm | push, nightly | no | files or updates an issue when `main` is red |
+
+Rules this topology enforces:
+
+- **A skip is a failure.** The `test` job fails unless every required job
+  reported `success`. A skipped job once let the coverage badge sit stale at
+  78% for 40 consecutive runs while every later step never executed.
+- **Never gate the `test` job on `needs.<job>.result == 'success' &&`.** That
+  condition silently skips the gate it exists to enforce.
+- **Artifacts fail closed.** `FLOPYARCADE_NO_AUTO_FETCH=1` disables test-time
+  downloading; a separate step verifies this platform's payload and probes the
+  simulator ABI before any test runs, so a broken artifact fails in seconds
+  instead of turning into skipped MODFLOW tests after a long simulation.
+- **Each job caches only what it verifies.** Cache keys are per path set
+  (`-full-`, `-lite-`). A shared key once let one job seed a partial cache that
+  another job restored as a hit and then skipped fetching.
+
+### xfail and skip discipline
+
+`xfail_strict = true` is set globally in `pyproject.toml`, so an unexpected
+XPASS fails the run. Deliberate exceptions must pass `strict=False` and cite a
+tracker (`PARITY_NOTES.md` or an issue URL) in `reason=`.
+`tools/check_test_hygiene.py` runs in the required lint job and enforces the
+budgets:
+
+```bash
+python tools/check_test_hygiene.py            # gate: fails over budget
+python tools/check_test_hygiene.py --report   # counts only, never fails
+```
+
+Lower a budget when a defect closes. Raising one to silence a failure defeats
+the gate.
+
+## Reverting a merged change
+
+`main` requires linear history, so every merge is a single squash commit and is
+independently revertible:
+
+```bash
+git checkout main && git pull
+git revert <squash-sha>
+git push && gh pr create --fill --base main
+```
+
+Do not force-push or rewrite `main`. When `main` is red the post-merge alarm
+job files an issue containing the failing run link; revert first, diagnose
+second.
+
 ## Code Style
 
 - **Linter:** `ruff` (configured in `pyproject.toml`). Run `ruff check .` before committing.

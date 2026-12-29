@@ -1,3 +1,17 @@
+# Test gate.
+#
+# Topology (see CONTRIBUTING.md "CI gate"):
+#
+#   lint  +  fast  +  isolated   ->  test        REQUIRED status check
+#   flakes                              advisory, never blocks
+#   fast/isolated coverage            ->  coverage  (fails closed on a missing report)
+#   test  ->  post_merge (slow tier)   post-merge canary on main only
+#
+# The job literally named `test` is the only check the `protect-main` ruleset
+# requires. It asserts every required job CONCLUDED SUCCESSFULLY. A skipped or
+# cancelled job is a failure, not a pass: that is precisely how the coverage
+# badge sat stale at 78% for 40 runs while every later step was skipped.
+
 name: Test
 
 on:
@@ -5,30 +19,63 @@ on:
     branches: [main]
   push:
     branches: [main]
+  schedule:
+    # Nightly full-gate run: the slow tier belongs here, not in the
+    # per-PR required check. 04:23 UTC keeps it off the hour boundary.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      full_gate:
+        description: "Also run the slow tier"
+        type: boolean
+        default: true
+
+# A superseded run must not leave a stale required check behind.
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # CI restores and verifies the artifacts itself. Test-time auto-fetch must
+  # never download silently, and a broken artifact must fail this run instead of
+  # degrading into skipped MODFLOW tests downstream.
+  FLOPYARCADE_NO_AUTO_FETCH: "1"
+  PYTHONWARNINGS: "ignore::ResourceWarning"
 
 jobs:
-  test:
+  lint:
+    name: Lint and static gate
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
+      - name: Install ruff
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir ruff pyyaml
+      - name: Lint with Ruff
+        run: ruff check flopyarcade/ tools/ --output-format=concise
+      - name: Test hygiene (xfail and skip discipline)
+        run: python tools/check_test_hygiene.py
 
+  fast:
+    name: Tests (fast)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
       - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/lib/llvm-* /usr/local/lib/android 2>/dev/null || true
-          sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/* 2>/dev/null || true
-
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
       - name: Install
-        run: |
-          python -m pip install --no-cache-dir --upgrade pip
-          pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
-
-      - name: Cache artifacts
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
+      - name: Restore cached artifacts
         id: cache-artifacts
         uses: actions/cache@v4
         with:
@@ -36,65 +83,282 @@ jobs:
             flopyarcade/simulators
             flopyarcade/surrogates/data
             flopyarcade/examples/policymodels
-          key: flopyarcade-artifacts-0.7.36
-          restore-keys: flopyarcade-artifacts-
-
-      - name: Fetch simulators (if not cached)
+          key: flopyarcade-artifacts-full-0.8.12-3
+          restore-keys: flopyarcade-artifacts-full-
+      - name: Fetch artifacts (fail closed)
         if: steps.cache-artifacts.outputs.cache-hit != 'true'
-        run: |
-          python -m flopyarcade.fetch --simulators
-          chmod +x flopyarcade/simulators/linux/* 2>/dev/null || true
-
-      - name: Fetch surrogates (if not cached)
-        if: steps.cache-artifacts.outputs.cache-hit != 'true'
-        run: python -m flopyarcade.fetch --surrogates
-
-      - name: Fetch policymodels (if not cached)
-        if: steps.cache-artifacts.outputs.cache-hit != 'true'
-        run: python -m flopyarcade.fetch --policymodels
-
-      - name: Verify artifacts
+        run: python -m flopyarcade.fetch --all
+      - name: Verify artifacts for THIS platform (fail closed)
         run: python -m flopyarcade.fetch --verify --all
-
-      - name: Lint with Ruff
-        run: |
-          pip install ruff
-          ruff check flopyarcade/ tools/ --output-format=concise
-
+      - name: Probe simulator ABI (fail closed, seconds not minutes)
+        run: python -m pytest flopyarcade/tests/test_simulator_abi.py -q -p no:cacheprovider
       - name: Run tests (fast)
-        env:
-          PYTHONWARNINGS: "ignore::ResourceWarning"
-        run: |
-          pytest flopyarcade/tests/ -v --timeout=1800 \
-            -m "not slow" \
-            --ignore=flopyarcade/tests/test_cov_render.py \
-            --ignore=flopyarcade/tests/test_cov_envbase.py \
-            --cov=flopyarcade --cov-append
-
-      - name: Run tests (isolated mocks)
-        env:
-          PYTHONWARNINGS: "ignore::ResourceWarning"
-        run: |
-          pytest flopyarcade/tests/test_cov_render.py \
-                 flopyarcade/tests/test_cov_envbase.py \
-                 -v --timeout=600 \
-                 --cov=flopyarcade --cov-append
-
-      - name: Run tests (slow)
-        env:
-          PYTHONWARNINGS: "ignore::ResourceWarning"
-        run: |
-          pytest flopyarcade/tests/ -v --timeout=3600 \
-            -m "slow" \
-            --cov=flopyarcade --cov-append \
-            --cov-report=xml:coverage.xml \
-            --cov-report=term-missing
-
-      - name: Upload coverage to CodeCov
+        run: pytest flopyarcade/tests/ -v --timeout=1800 -m "not slow" --ignore=flopyarcade/tests/test_cov_render.py --ignore=flopyarcade/tests/test_cov_envbase.py --cov=flopyarcade --cov-report=xml:coverage-fast.xml
+      - name: Upload coverage
         if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-fast
+          path: coverage-fast.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  isolated:
+    name: Tests (isolated mocks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
+      - name: Restore cached artifacts
+        id: cache-artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            flopyarcade/simulators
+            flopyarcade/surrogates/data
+          key: flopyarcade-artifacts-lite-0.8.12-3
+          restore-keys: flopyarcade-artifacts-lite-
+      - name: Fetch artifacts (fail closed)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --all
+      - name: Verify artifacts for THIS platform (fail closed)
+        run: python -m flopyarcade.fetch --verify --simulators --surrogates
+      - name: Run tests (isolated mocks)
+        run: pytest flopyarcade/tests/test_cov_render.py flopyarcade/tests/test_cov_envbase.py -v --timeout=600 --cov=flopyarcade --cov-report=xml:coverage-isolated.xml
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-isolated
+          path: coverage-isolated.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  flakes:
+    # Advisory only. Runs the same selection twice: a test that passes on one run
+    # and fails on the other is flaky, and one flake stalls an auto-merge queue.
+    name: Flake detection (advisory)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout
+      - name: Restore cached artifacts
+        id: cache-artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            flopyarcade/simulators
+            flopyarcade/surrogates/data
+            flopyarcade/examples/policymodels
+          key: flopyarcade-artifacts-full-0.8.12-3
+          restore-keys: flopyarcade-artifacts-full-
+      - name: Fetch artifacts (fail closed)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --all
+      - name: Verify artifacts for THIS platform (fail closed)
+        run: python -m flopyarcade.fetch --verify --all
+      - name: Fast tier, repeat 1
+        continue-on-error: true
+        run: set -o pipefail; pytest flopyarcade/tests/ --timeout=1800 -m "not slow" -q -rf --ignore=flopyarcade/tests/test_cov_render.py --ignore=flopyarcade/tests/test_cov_envbase.py -p no:cacheprovider 2>&1 | tee /tmp/run1.txt
+      - name: Fast tier, repeat 2
+        continue-on-error: true
+        run: set -o pipefail; pytest flopyarcade/tests/ --timeout=1800 -m "not slow" -q -rf --ignore=flopyarcade/tests/test_cov_render.py --ignore=flopyarcade/tests/test_cov_envbase.py -p no:cacheprovider 2>&1 | tee /tmp/run2.txt
+      - name: Report flakes (advisory, never blocks)
+        if: always()
+        run: |
+          set -uo pipefail
+          # pytest -rf lines read "FAILED path::test - AssertionError: msg".
+          # Comparing whole lines is wrong twice over: the trailing message can
+          # differ between runs, so one deterministic failure can look like two
+          # different tests; and a test failing in exactly one run -- the only
+          # real flake, and what stalls an auto-merge queue -- was never
+          # computed at all. Compare node IDs only, then take the difference.
+          _ids() { grep -E '^FAILED ' "$1" | sed -E 's|^FAILED ([^ ]+).*|\1|' | sort -u; }
+          _ids /tmp/run1.txt > /tmp/n1.txt || true
+          _ids /tmp/run2.txt > /tmp/n2.txt || true
+          comm -12 /tmp/n1.txt /tmp/n2.txt > /tmp/both.txt || true
+          comm -23 /tmp/n1.txt /tmp/n2.txt > /tmp/only1.txt || true
+          comm -13 /tmp/n1.txt /tmp/n2.txt > /tmp/only2.txt || true
+          cat /tmp/only1.txt /tmp/only2.txt > /tmp/flakes.txt || true
+          n1=$(wc -l < /tmp/n1.txt)
+          n2=$(wc -l < /tmp/n2.txt)
+          nb=$(wc -l < /tmp/both.txt)
+          nf=$(wc -l < /tmp/flakes.txt)
+          echo "failed run1=$n1 run2=$n2 in-both=$nb flaky=$nf"
+          for f in /tmp/run1.txt /tmp/run2.txt; do
+            if ! grep -qE '=+ .*(passed|failed|error)' "$f"; then
+              echo "::warning::$f has no pytest summary line; the run crashed rather than reporting failures"
+            fi
+          done
+          if [ "$nb" -gt 0 ]; then
+            echo "::warning::$nb deterministic failure(s) failed in both runs; these are real, not flakes"
+          fi
+          if [ "$nf" -gt 0 ]; then
+            echo "::warning::$nf test(s) failed in exactly one of the two runs. These are flakes: quarantine each with a tracked issue before merging on green."
+            sed 's|^|::warning::  flaky |' /tmp/flakes.txt
+          fi
+
+  test:
+    # The REQUIRED status check. Never use `needs.<x>.result == 'success' &&` in
+    # an `if:` here: that silently skips the gate, which is the failure this job
+    # exists to prevent. It always runs and fails on any non-success.
+    name: test
+    needs: [lint, fast, isolated]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assert every required job succeeded (a skip is a failure)
+        env:
+          LINT: ${{ needs.lint.result }}
+          FAST: ${{ needs.fast.result }}
+          ISOLATED: ${{ needs.isolated.result }}
+        run: |
+          set -eu
+          echo "lint=$LINT fast=$FAST isolated=$ISOLATED"
+          for r in "$LINT" "$FAST" "$ISOLATED"; do
+            if [ "$r" != "success" ]; then
+              echo "::error::required job did not succeed (result=$r). A skipped or cancelled job is a failure, not a pass."
+              exit 1
+            fi
+          done
+          echo "gate summary OK"
+
+  coverage:
+    # Runs only when at least one test tier produced a report, and fails closed on
+    # a missing or truncated one. "Coverage uploaded" used to prove nothing: the
+    # step had if: always() and silently no-opped while tests were red.
+    name: Coverage report
+    needs: [fast, isolated]
+    if: always() && (needs.fast.result == 'success' || needs.isolated.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download coverage reports
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - name: Verify a real report exists
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(coverage-*.xml)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::no coverage XML was produced by any test tier"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            if [ ! -s "$f" ]; then
+              echo "::error::$f is empty"
+              exit 1
+            fi
+            if ! grep -q '<coverage' "$f"; then
+              echo "::error::$f has no coverage element"
+              exit 1
+            fi
+            echo "OK $f ($(wc -c < "$f") bytes)"
+          done
+      - name: Upload to Codecov
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.xml
+          files: coverage-fast.xml,coverage-isolated.xml
           flags: unittests
-          fail_ci_if_error: false
+          fail_ci_if_error: true
+
+  post_merge:
+    # Post-merge canary. The slow tier runs against main AFTER the merge, so a PR
+    # is never blocked by a 41-minute tier, but a break only the slow tier sees is
+    # still caught on main and reported by the alarm job.
+    name: Post-merge gate (slow tier)
+    needs: [test]
+    if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.full_gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
+      - name: Install
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
+      - name: Restore cached artifacts
+        id: cache-artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            flopyarcade/simulators
+            flopyarcade/surrogates/data
+            flopyarcade/examples/policymodels
+          key: flopyarcade-artifacts-full-0.8.12-3
+          restore-keys: flopyarcade-artifacts-full-
+      - name: Fetch artifacts (fail closed)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --all
+      - name: Verify artifacts for THIS platform (fail closed)
+        run: python -m flopyarcade.fetch --verify --all
+      - name: Run tests (slow)
+        run: pytest flopyarcade/tests/ -v --timeout=3600 -m "slow" --cov=flopyarcade --cov-report=xml:coverage-slow.xml --cov-report=term-missing
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-slow
+          path: coverage-slow.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  alarm:
+    # Red main must reach a human without anyone watching the Actions tab.
+    name: Post-merge alarm
+    needs: [test, post_merge]
+    if: always() && (github.event_name == 'push' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update an issue when main is red
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+          TEST_RESULT: ${{ needs.test.result }}
+          SLOW_RESULT: ${{ needs.post_merge.result }}
+        run: |
+          set -uo pipefail
+          if [ "$TEST_RESULT" = "success" ] && { [ "$SLOW_RESULT" = "success" ] || [ "$SLOW_RESULT" = "skipped" ]; }; then
+            echo "main is green (test=$TEST_RESULT post_merge=$SLOW_RESULT)"
+            exit 0
+          fi
+          title="CI red on main"
+          {
+            echo "The Test workflow failed on main."
+            echo ""
+            echo "- required gate test: $TEST_RESULT"
+            echo "- post-merge slow tier: $SLOW_RESULT"
+            echo "- run: $RUN_URL"
+            echo "- commit: $SHA"
+          } > /tmp/body.md
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title $title" --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file /tmp/body.md
+            echo "updated issue #$existing"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file /tmp/body.md
+            echo "opened a new issue"
+          fi

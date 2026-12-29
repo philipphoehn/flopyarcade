@@ -73,15 +73,26 @@ def fake_download(monkeypatch):
 
     Returns ``(calls, state)``; ``state['members']`` decides what the synthetic
     archive contains, ``calls`` records every requested URL.
+
+    The synthetic archive stands in for a downloaded release asset, so it has
+    to satisfy the published-digest check as well. Recording the real hash of
+    the bytes just written keeps ``verify_tarball_digest`` in the exercised
+    path instead of stubbing it away -- ``test_fetch_digest.py`` owns the
+    integrity contract itself, and these tests own payload installation.
     """
     calls = []
-    state = {"members": []}
+    state = {"members": [], "digests": {}}
 
     def _fake_download(url, dest, description):
         calls.append((url, description))
         _write_tarball(dest, state["members"])
+        asset = url.rsplit("/", 1)[-1]
+        state["digests"][asset] = f"sha256:{fetch._sha256(dest)}"
 
     monkeypatch.setattr(fetch, "_download", _fake_download)
+    monkeypatch.setattr(
+        fetch, "_release_asset_digests", lambda tag: state["digests"]
+    )
     return calls, state
 
 

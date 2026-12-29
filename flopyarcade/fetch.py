@@ -159,6 +159,75 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _release_asset_digests(tag: str) -> dict:
+    """Return asset-name to published-digest mapping for release *tag*.
+
+    The digests come from the GitHub release API rather than from local files,
+    so they are published provenance: checking against them detects a corrupt
+    or replaced download. A manifest generated from this machine's copy would
+    only detect in-repo substitution, which is not the risk here.
+    """
+    import json
+
+    api_url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{tag}"
+    req = Request(
+        api_url,
+        headers={
+            "User-Agent": "flopyarcade-fetch/0.8",
+            "Accept": "application/vnd.github.v3+json",
+        },
+    )
+    with urlopen(req) as resp:
+        data = json.loads(resp.read())
+    return {
+        asset.get("name"): asset["digest"]
+        for asset in data.get("assets", [])
+        if asset.get("digest")
+    }
+
+
+def verify_tarball_digest(tarball: Path, tag: str, asset_name: str) -> str:
+    """Raise unless *tarball* matches the digest GitHub publishes for it.
+
+    ``tarfile.is_tarfile`` only proves the bytes are *a* tarball; a truncated
+    or substituted download can still be a valid-looking archive. This check
+    fails closed: a mismatch, a release with no published digest, and an
+    unreachable API all raise instead of passing silently.
+
+    Set ``FLOPYARCADE_NO_DIGEST_VERIFY=1`` to skip it (air-gapped mirrors).
+    """
+    if os.environ.get("FLOPYARCADE_NO_DIGEST_VERIFY"):
+        print("  ! digest verification disabled (FLOPYARCADE_NO_DIGEST_VERIFY=1)")
+        return ""
+
+    try:
+        published = _release_asset_digests(tag)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Cannot verify the digest of {asset_name}: could not read release "
+            f"{tag} ({exc}). Refusing to trust unverified bytes."
+        ) from exc
+
+    expected = published.get(asset_name)
+    if not expected:
+        raise RuntimeError(
+            f"GitHub publishes no digest for {asset_name} on release {tag}. "
+            "Refusing to trust unverified bytes; set "
+            "FLOPYARCADE_NO_DIGEST_VERIFY=1 to override."
+        )
+
+    actual = f"sha256:{_sha256(tarball)}"
+    if actual != expected:
+        raise RuntimeError(
+            f"Digest mismatch for {asset_name}. The download is corrupt or was "
+            f"replaced; refusing to extract it. published={expected} "
+            f"downloaded={actual}"
+        )
+
+    print(f"  digest verified ({expected.split(':', 1)[-1][:16]}...)")
+    return actual
+
+
 def _download(url: str, dest: Path, description: str) -> None:
     """Download a file from *url* to *dest* with a progress bar."""
     print(f"  Downloading {description}...")
@@ -222,6 +291,11 @@ def fetch_artifact(name: str, tag: str = "latest") -> Path:
     with tempfile.TemporaryDirectory() as tmpdir:
         tarball = Path(tmpdir) / artifact_filename
         _download(url, tarball, description)
+
+        # Prove the bytes are the ones GitHub published, before extracting.
+        # ``is_tarfile`` only proves the payload is *a* tarball; a truncated
+        # or substituted download can still be a valid-looking archive.
+        verify_tarball_digest(tarball, tag, artifact_filename)
 
         # Verify it's a valid tarball
         if not tarfile.is_tarfile(tarball):
