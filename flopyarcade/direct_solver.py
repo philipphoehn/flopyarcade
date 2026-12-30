@@ -297,7 +297,8 @@ class DirectSolverMixin:
         h_new = self._direct_lu.solve(b)
         return h_new
 
-    def _direct_advect_particle(self, h_int, particle_x, particle_y, dt):
+    def _direct_advect_particle(self, h_int, particle_x, particle_y, dt,
+                                collect=False):
         """MODPATH-style Pollock (1989) semi-analytical face tracking.
 
         Inside one cell the seepage velocity is CONSTANT, so the particle is
@@ -332,9 +333,15 @@ class DirectSolverMixin:
             h_int: (Nint,) interior heads
             particle_x, particle_y: current position (model coordinates)
             dt: timestep
+            collect: when True also return the face-crossing vertices the walk
+                already computed, so the caller can record a MODPATH-style
+                polyline instead of a single chord per step. Default False
+                preserves the historical (x_new, y_new) contract exactly.
 
         Returns:
-            (x_new, y_new)
+            (x_new, y_new), or (x_new, y_new, cx, cy, n_cross) when
+            collect=True. cx/cy are length-_POLLOCK_MAX_CROSSINGS float64
+            buffers; only the first n_cross entries are meaningful.
         """
         nrow = self._direct_nrow
         ncol = self._direct_ncol
@@ -353,6 +360,16 @@ class DirectSolverMixin:
         x = float(particle_x)
         y = float(particle_y)
         rem = float(dt)
+
+        # MODPATH records ONE vertex per face crossing, not one chord per
+        # step. Buffers are allocated only when the caller asked for the
+        # crossings, so collect=False pays nothing and keeps the 2-tuple
+        # return contract untouched.
+        cx = cy = None
+        n_cross = 0
+        if collect:
+            cx = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
+            cy = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
 
         # North-origin rows: array row 0 is the northern edge (y = extentY).
         col = int(x / dCol)
@@ -503,6 +520,19 @@ class DirectSolverMixin:
             y += vy * f
             rem -= f
 
+            # MODPATH emits ONE vertex per face crossing, so record the point
+            # here: the walk has just landed ON the face and the cell state has
+            # not advanced yet. The caller supplies the step start and the
+            # clipped endpoint, giving [start, crossings..., end] instead of
+            # MODPATH's own [start, start, crossings..., end, end]. The dropped
+            # endpoint duplicates are provably neutral: calculatePathLength
+            # (env_base.py:1859) sums sqrt(dx**2+dy**2) over i=1..n-1, so a
+            # zero-length segment contributes exactly 0.0.
+            if collect:
+                cx[n_cross] = x
+                cy[n_cross] = y
+                n_cross += 1
+
             # ---- advance the cell state across the face ----
             if tx < ty:
                 if vx > 0.0:
@@ -519,6 +549,10 @@ class DirectSolverMixin:
                 if row < 0 or row > last_row:
                     break
 
+        if collect:
+            # Full buffers, not a trimmed view: the caller slices [:n_cross]
+            # and clips every vertex to the active-cell box itself.
+            return x, y, cx, cy, n_cross
         return x, y
     def run_direct_solver(self):
         """Drop-in replacement for runMODFLOW() + runMODPATH() + evaluateParticleTracking().
@@ -585,7 +619,9 @@ class DirectSolverMixin:
         # Advect particle (use particleCoords which are in display/standard space)
         px, py = self.particleCoords[0], self.particleCoords[1]
         dt = self._direct_dt
-        px_new, py_new = self._direct_advect_particle(h_new_int, px, py, dt)
+        px_new, py_new, cx, cy, n_cross = self._direct_advect_particle(
+            h_new_int, px, py, dt, collect=True
+        )
 
         # Clip to the ACTIVE-CELL extent, not the domain extent. MODPATH cannot
         # advect a particle into a cell with ibound <= 0, so its pathline is
@@ -597,6 +633,11 @@ class DirectSolverMixin:
         xmin, xmax, ymin, ymax = self.surrogate_active_box()
         px_new = max(xmin, min(xmax, px_new))
         py_new = max(ymin, min(ymax, py_new))
+        # Clip every recorded crossing with the SAME box as the endpoint, so a
+        # vertex can never claim travel inside an impassable ibound <= 0 cell
+        # that the endpoint itself was denied (MODPATH never enters one).
+        cx = np.clip(cx[:n_cross], xmin, xmax)
+        cy = np.clip(cy[:n_cross], ymin, ymax)
 
         # Update state. modpath_runner (the MODFLOW reference path) fixes
         # particleX/particleY once at particle release and never overwrites
@@ -604,10 +645,24 @@ class DirectSolverMixin:
         # Mirror that convention: track the live position in particleCoords.
         self.particleCoords = [px_new, py_new, self.particleZ]
 
-        # Update trajectories
-        self.trajectories['x'].append(np.array([px, px_new]))
-        self.trajectories['y'].append(np.array([py, py_new]))
-        self.trajectories['z'].append(np.array([self.particleZ, self.particleZ]))
+        # Update trajectories. MODPATH-style vertex list for this step:
+        # [start, crossings..., end]. MODPATH's own format duplicates both
+        # endpoints ([start, start, ..., end, end]); those duplicates are
+        # deliberately dropped because they contribute EXACTLY zero to
+        # calculatePathLength, which sums sqrt(dx**2 + dy**2) over consecutive
+        # pairs. When n_cross == 0 this reduces bit-identically to the previous
+        # 2-point chord array.
+        #
+        # z MUST carry the same length as x and y: render.py builds polylines
+        # from trajectories['x']/['y'] indexed against 'z', so a shorter z
+        # desynchronises every polyline.
+        xs = np.concatenate(([float(px)], cx, (float(px_new),)))
+        ys = np.concatenate(([float(py)], cy, (float(py_new),)))
+        zs = np.full(xs.shape[0], self.particleZ, dtype=np.float64)
+
+        self.trajectories['x'].append(xs)
+        self.trajectories['y'].append(ys)
+        self.trajectories['z'].append(zs)
 
         # Set outputs expected by the rest of the code
         self.heads = h_3d
