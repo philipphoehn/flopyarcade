@@ -17,6 +17,7 @@ from os.path import abspath, dirname, isdir, isfile, join
 from shutil import rmtree
 import unittest
 import pytest
+from flopyarcade.tests._wskeys import unique_modelname
 
 
 pytestmark = pytest.mark.slow
@@ -41,7 +42,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
             # try:
             # environment settings
             envSettings['ENVTYPE'] = '1s-d'
-            envSettings['MODELNAME'] = 'unittest'
+            envSettings['MODELNAME'] = unique_modelname('unittest')
             envSettings['RENDER'] = False
             # hyperparameters
             hyParams['NGAMES'] = 4
@@ -70,7 +71,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         """Verify that targetModel is created during DQN agent initialization."""
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -95,7 +96,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         """Verify targetModel has the same architecture as mainModel."""
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -129,7 +130,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         from unittest.mock import patch
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -177,7 +178,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         from unittest.mock import patch
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -221,7 +222,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         from unittest.mock import patch
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -293,7 +294,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         from unittest.mock import patch
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ddqn'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ddqn')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -340,7 +341,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         train_dqn = self._get_train_dqn()
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ckpt'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ckpt')
         envSettings['RENDER'] = False
         hyParams['NHIDDENNODES'] = [5] * 2
         hyParams['HIDDENACTIVATIONS'] = ['relu'] * 2
@@ -409,7 +410,7 @@ class TestFloPyAgentDQN(unittest.TestCase):
         train_dqn = self._get_train_dqn()
         envSettings, hyParams = train_dqn.envSettings, train_dqn.hyParams
         envSettings['ENVTYPE'] = '1s-d'
-        envSettings['MODELNAME'] = 'unittest_ckptperiodic'
+        envSettings['MODELNAME'] = unique_modelname('unittest_ckptperiodic')
         envSettings['RENDER'] = False
         hyParams['NGAMES'] = 3
         hyParams['NAGENTSTEPS'] = 2

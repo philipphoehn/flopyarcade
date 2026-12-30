@@ -18,6 +18,7 @@ import pathlib
 import subprocess
 import numpy as np
 import pytest
+from flopyarcade.tests._wskeys import unique_modelname
 
 
 # These tests run REAL MODFLOW simulations — they belong in the slow pass
@@ -91,7 +92,7 @@ def _run_env(envtype, n_steps=5):
     g = GOLDEN[envtype]
     env = FloPyEnv(
         ENVTYPE=envtype,
-        MODELNAME=f"reg_{envtype}_{n_steps}",
+        MODELNAME=unique_modelname(f"reg_{envtype}_{n_steps}"),
         flagSavePlot=False,
         flagManualControl=False,
         flagRender=False,
@@ -181,7 +182,7 @@ class TestExactMatch:
         g = GOLDEN[envtype]
         env = FloPyEnv(
             ENVTYPE=envtype,
-            MODELNAME=f"reg_term_{envtype}",
+            MODELNAME=unique_modelname(f"reg_term_{envtype}"),
             flagSavePlot=False,
             flagManualControl=False,
             flagRender=False,
@@ -213,7 +214,7 @@ class TestExactMatch:
         from flopyarcade import FloPyEnv
         env = FloPyEnv(
             ENVTYPE=envtype,
-            MODELNAME=f"reg_space_{envtype}",
+            MODELNAME=unique_modelname(f"reg_space_{envtype}"),
             flagSavePlot=False,
             flagManualControl=False,
             flagRender=False,
@@ -263,7 +264,7 @@ def pytest_collection_modifyitems(config, items):
         for envtype in all_envs:
             try:
                 env = FloPyEnv(
-                    ENVTYPE=envtype, MODELNAME=f"golden_{envtype}",
+                    ENVTYPE=envtype, MODELNAME=unique_modelname(f"golden_{envtype}"),
                     flagSavePlot=False, flagManualControl=False, flagRender=False,
                     _seed=42, nLay=1, nRow=10, nCol=10
                 )

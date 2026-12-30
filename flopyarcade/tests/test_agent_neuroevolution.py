@@ -24,6 +24,7 @@ import pytest
 pytestmark = pytest.mark.slow
 
 import pytest
+from flopyarcade.tests._wskeys import unique_modelname
 
 @pytest.mark.slow
 class TestFloPyAgentGenetic(unittest.TestCase):
@@ -49,7 +50,7 @@ class TestFloPyAgentGenetic(unittest.TestCase):
                     matplotlibBackend('Agg')
                     # environment settings
                     envSettings['ENVTYPE'] = ENVTYPE
-                    envSettings['MODELNAME'] = 'unittest_' + ENVTYPE
+                    envSettings['MODELNAME'] = unique_modelname('unittest_' + ENVTYPE)
                     envSettings['NAGENTSPARALLEL'] = 1  # Avoid multiprocess pool (Docker/Py3.10 compat)
                     envSettings['RENDER'] = False
                     envSettings['BESTAGENTANIMATION'] = True

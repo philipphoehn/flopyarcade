@@ -72,6 +72,7 @@ dev = [
 	"pytest",
 	"pytest-cov",
 	"coverage",
+	"pytest-xdist >= 3.5",
 	# Declared explicitly: test_simulator_abi.py reads dependency constraints
 	# with it. Relying on a transitive install made that check skip vacuously.
 	"packaging >= 23",

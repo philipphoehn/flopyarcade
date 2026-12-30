@@ -19,6 +19,7 @@ from os.path import abspath, dirname, isdir, isfile, join
 from shutil import rmtree
 import unittest
 import pytest
+from flopyarcade.tests._wskeys import unique_modelname
 pytestmark = pytest.mark.slow
 
 
@@ -69,7 +70,7 @@ class TestFloPyEnvPlay(unittest.TestCase):
             # environment settings
             envSettings['ENVTYPE'] = ENVTYPE
             envSettings['MODELNAMELOAD'] = None
-            envSettings['MODELNAME'] = 'unittest'
+            envSettings['MODELNAME'] = unique_modelname('unittest')
             # self.SAVEPLOT supresses render to be shown properly, as currently mode=='human' and mode=='rgb_array' counteract each other
             envSettings['SAVEPLOT'] = False
             envSettings['SAVEPLOTALLAGENTS'] = False
