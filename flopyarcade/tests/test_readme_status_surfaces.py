@@ -291,3 +291,93 @@ class TestRepoAssetUrlsAreAbsolute:
             "These absolute repository URLs name files that are absent from the "
             "checkout, so they are broken links: " + ", ".join(broken)
         )
+
+
+# Version declaration sites. The same release is written in four places, and when
+# they disagree the version on PyPI, in the built docs, in the installed package
+# and in the changelog stop describing one artifact. This is not hypothetical:
+# releasing 0.8.13 moved ``pyproject.toml`` while ``docs/conf.py`` and
+# ``flopyarcade/__init__.py`` still fell back to 0.8.12.
+PYPROJECT_VERSION = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
+DOCS_RELEASE = re.compile(r'^\s*release\s*=\s*"([^"]+)"', re.MULTILINE)
+PACKAGE_FALLBACK = re.compile(r"^\s*return\s+'([0-9][^']*)'\s*$", re.MULTILINE)
+CHANGELOG_RELEASE = re.compile(r"^##\s+\[([^\]]+)\]", re.MULTILINE)
+
+# The PyPI badge must query PyPI when it is rendered. A static badge such as
+# ``shields.io/badge/version-0.8.13-orange`` freezes the number at publish time
+# and can never be synchronised again, which is the defect this pair guards.
+PYPI_BADGE_URL = "https://img.shields.io/pypi/v/flopyarcade.svg"
+PYPI_PROJECT_URL = "https://pypi.org/project/flopyarcade/"
+BADGE_IMAGE_URL = re.compile(r"https://img\.shields\.io/[^)\s]*")
+SEMVER_LITERAL = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+
+
+def _declared_version(path: Path, pattern, source: str) -> str:
+    match = pattern.search(path.read_text(encoding="utf-8"))
+    assert match is not None, f"no version declaration matched in {source}"
+    return match.group(1)
+
+
+class TestVersionSitesAreSynchronized:
+    """One release must be declared identically wherever it is declared."""
+
+    def test_pyproject_docs_and_package_report_one_version(self):
+        sites = {
+            "docs/conf.py": _declared_version(
+                REPO_ROOT / "docs" / "conf.py", DOCS_RELEASE, "docs/conf.py"),
+            "flopyarcade/__init__.py": _declared_version(
+                REPO_ROOT / "flopyarcade" / "__init__.py",
+                PACKAGE_FALLBACK, "flopyarcade/__init__.py"),
+        }
+        reference = _declared_version(
+            REPO_ROOT / "pyproject.toml", PYPROJECT_VERSION, "pyproject.toml")
+        drift = {name: value for name, value in sites.items() if value != reference}
+        assert not drift, (
+            "The release declared in pyproject.toml (" + reference + ") must equal "
+            "the docs release and the package fallback. Otherwise the version "
+            "published to PyPI, built into the docs and reported by the installed "
+            "package describe different artifacts. Found: "
+            + ", ".join(f"{name}={value}" for name, value in drift.items())
+        )
+
+    def test_changelog_documents_the_current_release(self):
+        """A changelog leading with an older release means the bump went undocumented."""
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        match = CHANGELOG_RELEASE.search(changelog)
+        assert match is not None, "CHANGELOG.md must carry a '## [version]' heading"
+        reference = _declared_version(
+            REPO_ROOT / "pyproject.toml", PYPROJECT_VERSION, "pyproject.toml")
+        assert match.group(1) == reference, (
+            "The newest CHANGELOG.md entry must be the release being published. "
+            "Expected [" + reference + "], found [" + match.group(1) + "]"
+        )
+
+
+class TestPypiBadgeTracksThePublishedVersion:
+    """The badge must read PyPI at render time, never carry a frozen version."""
+
+    def test_pypi_badge_is_the_live_pypi_endpoint(self):
+        text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        expected = f"[![PyPI]({PYPI_BADGE_URL})]({PYPI_PROJECT_URL})"
+        assert expected in text, (
+            "The PyPI badge must query the package name at render time and link to "
+            "the project page so it always shows the latest release. Expected: "
+            + expected
+        )
+
+    def test_no_badge_image_url_carries_a_version_literal(self):
+        """A literal version can never synchronise with the next release."""
+        seen = 0
+        offenders = []
+        for readme in _readme_files():
+            for number, line in _markdown_lines(readme):
+                for match in BADGE_IMAGE_URL.finditer(line):
+                    seen += 1
+                    if SEMVER_LITERAL.search(match.group(0)):
+                        offenders.append(f"{readme.name}:{number}: {match.group(0)}")
+        assert seen > 0, "expected badge image URLs in the READMEs"
+        assert not offenders, (
+            "Badge image URLs must not contain a version literal; freeze the "
+            "number and it stops tracking the release on PyPI. Found: "
+            + ", ".join(offenders)
+        )
