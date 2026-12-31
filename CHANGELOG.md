@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.13] - 2026-12-31 - readme-rendering-surfaces
+
+### Fixed
+- **Coverage badge reported 0% while Codecov reported 78%.** The badge pinned a branch
+  segment, so after the `master` -> `main` rename it stopped matching an uploading branch.
+  Use the branch-agnostic endpoint, which has no branch segment that can go stale.
+- **PyPI could not render the README images.** `pyproject.toml` already publishes
+  `README.md`, so GitHub and PyPI share one source, but PyPI forwards repository-relative
+  image paths to its Camo proxy unchanged and Camo returns 404 for them, while every
+  absolute URL returns 200. Those targets now use absolute URLs on the rename-proof
+  `HEAD` ref.
+- **Relative License badge click-through.** Nested badge markup hid a relative target
+  that PyPI cannot resolve.
+
+### Added
+- `tests/test_readme_status_surfaces.py` (12 tests) so these surfaces cannot regress.
+
 ## [0.8.12] - 2026-12-24 - simulator-artifact-autofetch
 
 ### Fixed
