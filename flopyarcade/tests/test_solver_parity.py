@@ -420,7 +420,7 @@ HEAD_PARITY_GATE = 1e-3
 # final-x invariant.
 _MEASURED_DCOL = {25: 4.0, 50: 2.0, 100: 1.0}
 
-CONV_CACHE = {}
+CONV_CACHE: dict[int, dict] = {}
 
 
 def _convergence_sweep():
