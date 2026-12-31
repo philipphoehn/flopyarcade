@@ -92,6 +92,23 @@ jobs:
         run: python -m flopyarcade.fetch --verify --all
       - name: Probe simulator ABI (fail closed, seconds not minutes)
         run: python -m pytest flopyarcade/tests/test_simulator_abi.py -q -p no:cacheprovider
+      # Runs here, not in `lint`: the ratchet's count is only meaningful with the
+      # project's dependencies installed. A deps-free job re-reports every missing
+      # stub as an error and the gate fails for a reason unrelated to typing debt.
+      # mypy is pinned to the version `.mypy_baseline` was measured under; an
+      # unpinned checker can move the count on its own and defeat the ratchet.
+      - name: Typing ratchet (mypy)
+        run: |
+          pip install --no-cache-dir mypy==2.4.1
+          python tools/mypy_ratchet.py
+      - name: Upload mypy baseline
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mypy-baseline
+          path: .mypy_baseline
+          if-no-files-found: error
+          retention-days: 1
       - name: Run tests (fast)
         run: pytest flopyarcade/tests/ -v --timeout=1800 -m "not slow" --ignore=flopyarcade/tests/test_cov_render.py --ignore=flopyarcade/tests/test_cov_envbase.py --cov=flopyarcade --cov-report=xml:coverage-fast.xml
       - name: Upload coverage
