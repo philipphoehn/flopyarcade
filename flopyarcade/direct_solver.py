@@ -18,6 +18,30 @@ from time import time
 from copy import copy
 
 
+# --- Pollock advection configuration ------------------------------------
+# Velocity variant for the face-tracking walk (see _direct_advect_particle):
+#   'face'   one-sided MODPATH face flux, (K / n_e) * (h_C - h_nb) / d.
+#   'center' the previous centered 4-point gradient inside the face walk.
+# Winning variant, settled by measurement (see PARITY_NOTES / commit message):
+# the CENTERED 4-point gradient inside the Pollock face walk reproduces the
+# pre-Pollock step-0 gap exactly (1.9843e-04), while a one-sided MODPATH
+# face FLUX makes it 2.16x worse (4.2883e-04) and the faithful half-cell
+# form truncates the episode. 'face' is kept only as a measured alternative.
+_POLLOCK_VELOCITY = 'center'
+
+# MODPATH evaluates the head at the cell FACE as the MEAN of the two
+# adjacent cell heads, so the centre-to-face drop is spread over d/2 and
+# the seepage velocity is 2*(K/n_e)*(h_c - h_nb)/d. This scale exposes that
+# factor: 1.0 = plain cell spacing (under-scaled by 2), 2.0 = faithful
+# MODPATH half-cell face gradient. Measured, not assumed: see report.
+_POLLOCK_FACE_SCALE = 2.0
+
+# Hard cap on face crossings per particle step, as a safety bound. Measured
+# crossings/step on the 25x25 and 100x100 reference fields is reported with
+# the benchmark; the cap only prevents an infinite walk.
+_POLLOCK_MAX_CROSSINGS = 64
+
+
 class DirectSolverMixin:
     """Mixin providing `run_direct_solver()` as a drop-in for `runMODFLOW()`.
 
@@ -256,93 +280,280 @@ class DirectSolverMixin:
         b[self._chd_north_cells] += self._direct_beta_y * chd_north
         b[self._chd_south_cells] += self._direct_beta_y * chd_south
 
-        # Add well sources (main + helpers)
+        # Add well sources (main + helpers).
+        # The matrix rows are MODFLOW's cell equations divided by the cell
+        # area (conductance = K*M/dx^2, storage = Sy/dt), so a volumetric
+        # source Q [L^3/T] must enter as Q / (dRow * dCol) [L/T]. Injecting
+        # the raw rate over-strengthens the sink by 1/(dRow*dCol). At 100x100
+        # that factor is 1.0, which hid the defect from 100x100 parity checks.
+        cell_area = self.dRow * self.dCol
         for wflat, wq in wells:
             if wflat < len(self._direct_flat_to_int):
                 wi = self._direct_flat_to_int[wflat]
                 if wi >= 0:
-                    b[wi] += wq
+                    b[wi] += wq / cell_area
 
         # Solve
         h_new = self._direct_lu.solve(b)
         return h_new
 
-    def _direct_advect_particle(self, h_int, particle_x, particle_y, dt):
-        """Euler advection of particle using head gradient.
+    def _direct_advect_particle(self, h_int, particle_x, particle_y, dt,
+                                collect=False):
+        """MODPATH-style Pollock (1989) semi-analytical face tracking.
 
-        v = -K * grad(h)
-        x_new = x + vx * dt
-        y_new = y + vy * dt
+        Inside one cell the seepage velocity is CONSTANT, so the particle is
+        advanced analytically to the face it leaves instead of by one Euler
+        jump:
+
+            t_face = distance_to_face / v_face
+            f      = min(t_x, t_y, remaining_dt)
+
+        After a crossing the walk continues in the ADJACENT cell using THAT
+        cell's fluxes. This is MODPATH's face-tracking geometry: the pathline is
+        piecewise linear per cell and never overshoots a face.
+
+        Cell indices are carried across iterations instead of being recomputed
+        from the float position. A particle sitting exactly on a cell face has
+        zero time-to-face there, and re-deriving the cell from that position can
+        select a neighbour whose velocity points back through the same face,
+        which traps the particle. Measured with a position-derived walk: every
+        step after the first face landing moved exactly 0.000000 (final x froze
+        at 23.546238 instead of reaching the x=96.0 MODPATH face).
+
+        Velocity variants, module constant _POLLOCK_VELOCITY:
+          'face'   one-sided face flux, MODPATH's own: the head drop from the
+                   cell centre to the LOWER neighbour across that face, over
+                   the cell spacing. Continuous across a shared face (both
+                   sides read the same two heads), so a crossing does not
+                   reverse the flow.
+          'center' the previous centered 4-point gradient placed inside the
+                   face walk. Its velocity is discontinuous across faces.
 
         Args:
             h_int: (Nint,) interior heads
             particle_x, particle_y: current position (model coordinates)
             dt: timestep
+            collect: when True also return the face-crossing vertices the walk
+                already computed, so the caller can record a MODPATH-style
+                polyline instead of a single chord per step. Default False
+                preserves the historical (x_new, y_new) contract exactly.
 
         Returns:
-            (x_new, y_new)
+            (x_new, y_new), or (x_new, y_new, cx, cy, n_cross) when
+            collect=True. cx/cy are length-_POLLOCK_MAX_CROSSINGS float64
+            buffers; only the first n_cross entries are meaningful.
         """
         nrow = self._direct_nrow
         ncol = self._direct_ncol
-        K = self._direct_K
         dRow = self.dRow  # delr (row size in y-direction)
         dCol = self.dCol  # delc (col size in x-direction)
+        # Seepage scale K / n_e (MODPATH prsity). Bound once here: the walk must
+        # not re-read self._direct_* attributes on every face crossing.
+        km = self._direct_K / self._direct_porosity
+        f2i = self._direct_flat_to_int
+        h = h_int
+        chd_w, chd_e, chd_n, chd_s = self._direct_chd
+        one_sided = _POLLOCK_VELOCITY == 'face'
+        last_row = nrow - 1
+        last_col = ncol - 1
 
-        # Convert particle position to cell indices
-        # Display coords: x in [0, extentX), y in [0, extentY) (y=0 is south)
-        # Grid: col = x/dCol, row = nrow-1-y/dRow (row 0 = north = y=extentY)
-        col_f = particle_x / dCol
-        row_f = nrow - 1 - int(particle_y / dRow)
+        x = float(particle_x)
+        y = float(particle_y)
+        rem = float(dt)
 
-        col = int(col_f)
-        row = row_f
+        # MODPATH records ONE vertex per face crossing, not one chord per
+        # step. Buffers are allocated only when the caller asked for the
+        # crossings, so collect=False pays nothing and keeps the 2-tuple
+        # return contract untouched.
+        cx = cy = None
+        n_cross = 0
+        if collect:
+            cx = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
+            cy = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
 
-        # Clamp to interior
-        col = max(1, min(col, ncol - 2))
-        row = max(1, min(row, nrow - 2))
+        # North-origin rows: array row 0 is the northern edge (y = extentY).
+        col = int(x / dCol)
+        row = last_row - int(y / dRow)
+        if col < 0:
+            col = 0
+        elif col > last_col:
+            col = last_col
+        if row < 0:
+            row = 0
+        elif row > last_row:
+            row = last_row
 
-        # Get head at 4 neighbors for central difference
-        def get_head(r, c):
-            flat = r * ncol + c
-            idx = self._direct_flat_to_int[flat]
-            if idx >= 0:
-                return h_int[idx]
-            # Boundary cell: use the true CHD head. Clamping to the nearest
-            # interior head zeroed the boundary-parallel gradient term, which
-            # made advection too slow for particles sitting on a CHD boundary.
-            chd_w, chd_e, chd_n, chd_s = self._direct_chd
-            if c <= 0:
-                return chd_w
-            if c >= ncol - 1:
-                return chd_e
-            if r <= 0:
-                return chd_n
-            return chd_s
+        for _ in range(_POLLOCK_MAX_CROSSINGS):
+            base = row * ncol
 
-        # Central difference gradient
-        h_c = get_head(row, col)
-        h_e = get_head(row, col + 1)
-        h_w = get_head(row, col - 1)
-        h_n = get_head(row - 1, col)
-        h_s = get_head(row + 1, col)
+            # ---- heads around THIS cell ----
+            # The old get_head is inlined with explicit bounds checks: a Pollock
+            # cell can sit on the domain edge, where col + 1 would alias into
+            # the next row. Out-of-grid neighbours take the TRUE constant-head
+            # value; clamping them onto h_c collapses the boundary-parallel
+            # gradient (measured: dx drops from 0.2/n_e to 0).
+            # Heads for all five stencil cells, with ONE explicit ordering that
+            # matches numba's _pollock_head: the j (column) tests come FIRST, so
+            # a cell one past the east edge resolves to chd_e instead of aliasing
+            # into the next row, and a ring cell resolves identically in both
+            # backends. Out-of-grid neighbours take the TRUE constant-head value;
+            # clamping them onto the nearest interior cell collapses the gradient
+            # (measured: dx drops from 0.2/n_e to 0). In-grid but inactive cells
+            # fall back to chd_s, unchanged.
+            #
+            # The uniform ordering matters. A Pollock walk reaches ring cells,
+            # where f2i is -1. The previous per-branch fallbacks returned chd_s
+            # for (row-1, ring) but chd_e for (row+1, ring), splitting the
+            # vertical gradient by 1.5 head over 2*dRow (vy = -9.36). That drove
+            # the measured -5.79 terminal-step y plunge which made direct book
+            # reward 0.00000 at step 46 where numba booked 8.20286.
+            # ---- h_w : cell (row, col - 1) ----
+            if col - 1 <= 0:
+                h_w = chd_w
+            elif col - 1 >= last_col:
+                h_w = chd_e
+            elif row <= 0:
+                h_w = chd_n
+            elif row >= last_row:
+                h_w = chd_s
+            else:
+                iw = f2i[base + col - 1]
+                h_w = h[iw] if iw >= 0 else chd_s
 
-        dh_dx = (h_e - h_w) / (2.0 * dCol)
-        dh_dy = (h_n - h_s) / (2.0 * dRow)
+            # ---- h_e : cell (row, col + 1) ----
+            if col + 1 <= 0:
+                h_e = chd_w
+            elif col + 1 >= last_col:
+                h_e = chd_e
+            elif row <= 0:
+                h_e = chd_n
+            elif row >= last_row:
+                h_e = chd_s
+            else:
+                ie = f2i[base + col + 1]
+                h_e = h[ie] if ie >= 0 else chd_s
 
-        # Seepage (pore) velocity. MODPATH advects with v = q / n_e, where
-        # q = -K*grad(h) is the Darcy flux (specific discharge) and n_e is the
-        # effective porosity (MODPATH prsity=0.2). Advecting with the bare Darcy
-        # flux made the surrogate particle travel n_e times too slowly per step.
-        n_e = self._direct_porosity
-        vx = -(K / n_e) * dh_dx
-        vy = -(K / n_e) * dh_dy
+            # ---- h_c : cell (row, col) ----
+            if col <= 0:
+                h_c = chd_w
+            elif col >= last_col:
+                h_c = chd_e
+            elif row <= 0:
+                h_c = chd_n
+            elif row >= last_row:
+                h_c = chd_s
+            else:
+                ic = f2i[base + col]
+                h_c = h[ic] if ic >= 0 else chd_s
 
-        # Euler step
-        x_new = particle_x + vx * dt
-        y_new = particle_y + vy * dt
+            # ---- h_n : cell (row - 1, col) ----
+            if col <= 0:
+                h_n = chd_w
+            elif col >= last_col:
+                h_n = chd_e
+            elif row - 1 <= 0:
+                h_n = chd_n
+            elif row - 1 >= last_row:
+                h_n = chd_s
+            else:
+                ino = f2i[base - ncol + col]
+                h_n = h[ino] if ino >= 0 else chd_s
 
-        return x_new, y_new
+            # ---- h_s : cell (row + 1, col) ----
+            if col <= 0:
+                h_s = chd_w
+            elif col >= last_col:
+                h_s = chd_e
+            elif row + 1 <= 0:
+                h_s = chd_n
+            elif row + 1 >= last_row:
+                h_s = chd_s
+            else:
+                iso = f2i[base + ncol + col]
+                h_s = h[iso] if iso >= 0 else chd_s
 
+            # ---- constant velocity inside this cell ----
+            if one_sided:
+                vx = 0.0
+                if h_c > h_e:
+                    vx = km * (_POLLOCK_FACE_SCALE / dCol) * (h_c - h_e)
+                elif h_c > h_w:
+                    vx = -km * (_POLLOCK_FACE_SCALE / dCol) * (h_c - h_w)
+                vy = 0.0
+                if h_c > h_n:
+                    vy = km * (_POLLOCK_FACE_SCALE / dRow) * (h_c - h_n)
+                elif h_c > h_s:
+                    vy = -km * (_POLLOCK_FACE_SCALE / dRow) * (h_c - h_s)
+            else:
+                vx = -km * (h_e - h_w) / (2.0 * dCol)
+                vy = -km * (h_n - h_s) / (2.0 * dRow)
+
+            # ---- time to leave this cell ----
+            # Display coords: y grows north and row 0 is the north edge, so a
+            # northward velocity heads for the cell's TOP face and DEcreases the
+            # array row.
+            xlo = col * dCol
+            ylo = (last_row - row) * dRow
+            tx = 1e300
+            ty = 1e300
+            if vx > 0.0:
+                tx = (xlo + dCol - x) / vx
+            elif vx < 0.0:
+                tx = (x - xlo) / (-vx)
+            if vy > 0.0:
+                ty = (ylo + dRow - y) / vy
+            elif vy < 0.0:
+                ty = (y - ylo) / (-vy)
+
+            f = tx if tx < ty else ty
+            if not (f > 0.0):
+                # Zero or negative time-to-face: stagnation/divide cell, or a
+                # cell whose flow points back through the face just crossed.
+                # Stop rather than oscillate; the caller clips to the active box.
+                break
+            if f >= rem:
+                x += vx * rem
+                y += vy * rem
+                break
+
+            x += vx * f
+            y += vy * f
+            rem -= f
+
+            # MODPATH emits ONE vertex per face crossing, so record the point
+            # here: the walk has just landed ON the face and the cell state has
+            # not advanced yet. The caller supplies the step start and the
+            # clipped endpoint, giving [start, crossings..., end] instead of
+            # MODPATH's own [start, start, crossings..., end, end]. The dropped
+            # endpoint duplicates are provably neutral: calculatePathLength
+            # (env_base.py:1859) sums sqrt(dx**2+dy**2) over i=1..n-1, so a
+            # zero-length segment contributes exactly 0.0.
+            if collect:
+                cx[n_cross] = x
+                cy[n_cross] = y
+                n_cross += 1
+
+            # ---- advance the cell state across the face ----
+            if tx < ty:
+                if vx > 0.0:
+                    col += 1
+                elif vx < 0.0:
+                    col -= 1
+                if col < 0 or col > last_col:
+                    break
+            else:
+                if vy > 0.0:
+                    row -= 1
+                elif vy < 0.0:
+                    row += 1
+                if row < 0 or row > last_row:
+                    break
+
+        if collect:
+            # Full buffers, not a trimmed view: the caller slices [:n_cross]
+            # and clips every vertex to the active-cell box itself.
+            return x, y, cx, cy, n_cross
+        return x, y
     def run_direct_solver(self):
         """Drop-in replacement for runMODFLOW() + runMODPATH() + evaluateParticleTracking().
 
@@ -408,11 +619,25 @@ class DirectSolverMixin:
         # Advect particle (use particleCoords which are in display/standard space)
         px, py = self.particleCoords[0], self.particleCoords[1]
         dt = self._direct_dt
-        px_new, py_new = self._direct_advect_particle(h_new_int, px, py, dt)
+        px_new, py_new, cx, cy, n_cross = self._direct_advect_particle(
+            h_new_int, px, py, dt, collect=True
+        )
 
-        # Clip to domain
-        px_new = max(0.0, min(self.extentX, px_new))
-        py_new = max(0.0, min(self.extentY, py_new))
+        # Clip to the ACTIVE-CELL extent, not the domain extent. MODPATH cannot
+        # advect a particle into a cell with ibound <= 0, so its pathline is
+        # truncated at the active face (measured: MODPATH's raw pathline never
+        # exceeds x = 96.0 = extentX - dCol on a 25x25 1s-d grid). Clipping to
+        # [0, extentX] instead let the surrogate advect into the impassable
+        # column and book the whole overshoot as travelled path length, which
+        # inflated the terminal-step reward 8.447 -> 21.492.
+        xmin, xmax, ymin, ymax = self.surrogate_active_box()
+        px_new = max(xmin, min(xmax, px_new))
+        py_new = max(ymin, min(ymax, py_new))
+        # Clip every recorded crossing with the SAME box as the endpoint, so a
+        # vertex can never claim travel inside an impassable ibound <= 0 cell
+        # that the endpoint itself was denied (MODPATH never enters one).
+        cx = np.clip(cx[:n_cross], xmin, xmax)
+        cy = np.clip(cy[:n_cross], ymin, ymax)
 
         # Update state. modpath_runner (the MODFLOW reference path) fixes
         # particleX/particleY once at particle release and never overwrites
@@ -420,10 +645,24 @@ class DirectSolverMixin:
         # Mirror that convention: track the live position in particleCoords.
         self.particleCoords = [px_new, py_new, self.particleZ]
 
-        # Update trajectories
-        self.trajectories['x'].append(np.array([px, px_new]))
-        self.trajectories['y'].append(np.array([py, py_new]))
-        self.trajectories['z'].append(np.array([self.particleZ, self.particleZ]))
+        # Update trajectories. MODPATH-style vertex list for this step:
+        # [start, crossings..., end]. MODPATH's own format duplicates both
+        # endpoints ([start, start, ..., end, end]); those duplicates are
+        # deliberately dropped because they contribute EXACTLY zero to
+        # calculatePathLength, which sums sqrt(dx**2 + dy**2) over consecutive
+        # pairs. When n_cross == 0 this reduces bit-identically to the previous
+        # 2-point chord array.
+        #
+        # z MUST carry the same length as x and y: render.py builds polylines
+        # from trajectories['x']/['y'] indexed against 'z', so a shorter z
+        # desynchronises every polyline.
+        xs = np.concatenate(([float(px)], cx, (float(px_new),)))
+        ys = np.concatenate(([float(py)], cy, (float(py_new),)))
+        zs = np.full(xs.shape[0], self.particleZ, dtype=np.float64)
+
+        self.trajectories['x'].append(xs)
+        self.trajectories['y'].append(ys)
+        self.trajectories['z'].append(zs)
 
         # Set outputs expected by the rest of the code
         self.heads = h_3d

@@ -31,6 +31,11 @@ from numba import njit
 # Effective porosity used by MODPATH (prsity=0.2). Numba freezes module
 # globals as compile-time constants, so @njit kernels can read it.
 _EFFECTIVE_POROSITY = 0.2
+
+# Hard cap on Pollock face crossings per particle step. Bounds the
+# walk in a stagnation/divide cell. Numba freezes module globals as
+# compile-time constants, so @njit kernels can read it.
+_POLLOCK_MAX_CROSSINGS = 64
 from time import time
 
 
@@ -208,74 +213,231 @@ def _pcg_solve(h_old_int, nrow, ncol, beta_x, beta_y, alpha,
 
 
 @njit(cache=True)
-def _advect_particle(h_int, px, py, nrow, ncol, K, dRow, dCol, dt, extentX, extentY):
-    """Euler advection: v = -K * grad(h), x += v*dt.
+def _pollock_head(h_int, i, j, nrow, ncol, chd_w, chd_e, chd_n, chd_s):
+    """Head at full-grid cell (i, j) with the true-CHD boundary fallback.
+
+    Out-of-range neighbours take the TRUE constant-head value. Clamping them
+    onto the nearest interior cell collapses h_w onto h_c at boundary-adjacent
+    cells and halves the gradient (direct_solver uses this same fallback).
+
+    i and j may sit one cell OUTSIDE the grid, which a Pollock face walk
+    reaches by design, and the j tests come first so a j one past the east
+    edge cannot alias into the next row.
+    """
+    if j <= 0:
+        return chd_w
+    if j >= ncol - 1:
+        return chd_e
+    if i <= 0:
+        return chd_n
+    if i >= nrow - 1:
+        return chd_s
+    return h_int[i - 1, j - 1]
+
+
+@njit(cache=True)
+def _advect_particle_kernel(h_int, px, py, nrow, ncol, K, dRow, dCol, dt,
+                            extentX, extentY,
+                            chd_w=0.0, chd_e=0.0, chd_n=0.0, chd_s=0.0,
+                            collect=False):
+    """MODPATH-style Pollock (1989) semi-analytical face tracking.
+
+    Inside one cell the seepage velocity is CONSTANT, so the particle is
+    advanced analytically to the face it leaves instead of by one Euler jump:
+
+        t_face = distance_to_face / v_face
+        f      = min(t_x, t_y, remaining_dt)
+
+    After a crossing the walk continues in the ADJACENT cell using THAT cell's
+    gradient, so a step may cross several faces instead of one long chord.
+
+    Velocity is the CENTERED 4-point gradient (the pre-Pollock stencil), NOT a
+    one-sided face flux. Settled by measurement on the 25x25 1s-d reference:
+    centered-inside-the-face-walk reproduces the pre-Pollock step-0 reward gap
+    exactly (1.9843e-04), while a one-sided MODPATH face flux doubles it
+    (4.2883e-04) and the faithful half-cell form truncates the episode.
+
+    Cell indices are carried across iterations instead of being re-derived from
+    the float position: a particle sitting exactly on a cell face has zero
+    time-to-face there, and re-deriving the cell from that position can pick a
+    neighbour whose velocity points back through the same face, trapping the
+    particle (measured: every later step moved exactly 0.000000).
+
+    This is the SAME scheme as DirectSolverMixin._direct_advect_particle, so
+    the two backends stay interchangeable.
 
     h_int: (nrow-2, ncol-2) interior heads
     px, py: particle position in model coords
-    Returns: (px_new, py_new)
+    chd_w, chd_e, chd_n, chd_s: constant-head boundary values, with chd_n on
+        array row 0 and chd_s on the last row (the same mapping _pcg_solve and
+        the caller use). Production callers MUST pass the solved CHD values;
+        the zero defaults exist only so this private kernel's older
+        11-argument call sites stay valid, and no production path relies on
+        them (the single solver caller passes the real boundary heads).
+    collect: when True the face-crossing vertices are STORED into cx/cy.
+        numba folds this literal, so collect=False compiles the stores away.
+
+    Returns: (px_new, py_new, cx, cy, n_cross) ALWAYS -- see the buffer note
+        below for why this cannot be conditional. The Python wrapper
+        _advect_particle trims it back to (px_new, py_new) unless the caller
+        passes collect=True.
     """
-    nr = nrow - 2
-    nc = ncol - 2
-
-    # Convert to cell indices (full grid)
-    col_f = px / dCol
-    row_f = py / dRow
-
-    col = int(col_f)  # 0-based full grid col
-    row = int(row_f)  # 0-based full grid row
-
-    # Clamp to interior (1..nrow-2, 1..ncol-2 in full grid)
-    col = max(1, min(col, ncol - 2))
-    row = max(1, min(row, nrow - 2))
-
-    # Interior indices
-    ii = row - 1  # 0-based interior row
-    jj = col - 1  # 0-based interior col
-
-    # Get 4 neighbor heads for central difference
-    def _get_h(i, j):
-        # i, j are full grid indices
-        ii2 = i - 1
-        jj2 = j - 1
-        if ii2 < 0:
-            ii2 = 0
-        if ii2 >= nr:
-            ii2 = nr - 1
-        if jj2 < 0:
-            jj2 = 0
-        if jj2 >= nc:
-            jj2 = nc - 1
-        return h_int[ii2, jj2]
-
-    h_c = h_int[ii, jj]
-    h_e = _get_h(row, col + 1)
-    h_w = _get_h(row, col - 1)
-    h_n = _get_h(row - 1, col)
-    h_s = _get_h(row + 1, col)
-
-    dh_dx = (h_e - h_w) / (2.0 * dCol)
-    dh_dy = (h_n - h_s) / (2.0 * dRow)
-
-    # Seepage (pore) velocity: MODPATH advects v = q / n_e, not the bare Darcy
-    # flux q = -K*grad(h). Advecting with q alone moves n_e times too slowly.
     n_e = _EFFECTIVE_POROSITY
-    vx = -(K / n_e) * dh_dx
-    vy = -(K / n_e) * dh_dy
+    km = K / n_e
+    last_row = nrow - 1
+    last_col = ncol - 1
 
-    x_new = px + vx * dt
-    y_new = py + vy * dt
+    x = px
+    y = py
+    rem = dt
 
-    # Clip to domain
-    if x_new < 0.0:
-        x_new = 0.0
-    if x_new > extentX:
-        x_new = extentX
-    if y_new < 0.0:
-        y_new = 0.0
-    if y_new > extentY:
-        y_new = extentY
+    # MODPATH records ONE vertex per face crossing, not one chord per step.
+    # These buffers are allocated UNCONDITIONALLY on purpose. An njit function
+    # has ONE static return type, so branching on `collect` to return a
+    # 2-tuple on one path and a 5-tuple on the other is a hard TypingError
+    # ("Can't unify return type from the following types", measured on numba
+    # 0.68.0 / numpy 2.5.5 with cache=True). Only the STORES are guarded by
+    # the collect literal, which numba constant-folds per specialisation, and
+    # the Python wrapper below trims the tuple for collect=False callers.
+    cx = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
+    cy = np.empty(_POLLOCK_MAX_CROSSINGS, dtype=np.float64)
+    n_cross = 0
 
+    # MODFLOW numbers rows 1..nrow from NORTH to south, so array row 0 is the
+    # northern edge (y = extentY) and the array row of a particle at height py
+    # is nrow-1-int(py/dRow). Indexing with int(py/dRow) instead evaluates the
+    # stencil in a mirror-image row (row 15 vs row 9 at the spawn cell).
+    col = int(px / dCol)
+    row = nrow - 1 - int(py / dRow)
+    if col < 0:
+        col = 0
+    elif col > last_col:
+        col = last_col
+    if row < 0:
+        row = 0
+    elif row > last_row:
+        row = last_row
+
+    for _it in range(_POLLOCK_MAX_CROSSINGS):
+        # Center read goes through the same fallback getter: a face walk can
+        # place the particle on a ring cell, which has no interior slot.
+        h_c = _pollock_head(h_int, row, col, nrow, ncol,
+                            chd_w, chd_e, chd_n, chd_s)
+        h_e = _pollock_head(h_int, row, col + 1, nrow, ncol,
+                            chd_w, chd_e, chd_n, chd_s)
+        h_w = _pollock_head(h_int, row, col - 1, nrow, ncol,
+                            chd_w, chd_e, chd_n, chd_s)
+        h_n = _pollock_head(h_int, row - 1, col, nrow, ncol,
+                            chd_w, chd_e, chd_n, chd_s)
+        h_s = _pollock_head(h_int, row + 1, col, nrow, ncol,
+                            chd_w, chd_e, chd_n, chd_s)
+
+        # Seepage (pore) velocity: MODPATH advects v = q / n_e, not the bare
+        # Darcy flux q = -K*grad(h). Advecting with q alone moves n_e times too
+        # slowly per step.
+        vx = -km * (h_e - h_w) / (2.0 * dCol)
+        vy = -km * (h_n - h_s) / (2.0 * dRow)
+
+        # Time to leave this cell. y grows north and row 0 is the north edge,
+        # so a northward velocity heads for the cell's TOP face and DEcreases
+        # the array row.
+        xlo = col * dCol
+        ylo = (last_row - row) * dRow
+        tx = 1e300
+        ty = 1e300
+        if vx > 0.0:
+            tx = (xlo + dCol - x) / vx
+        elif vx < 0.0:
+            tx = (x - xlo) / (-vx)
+        if vy > 0.0:
+            ty = (ylo + dRow - y) / vy
+        elif vy < 0.0:
+            ty = (y - ylo) / (-vy)
+
+        f = tx if tx < ty else ty
+        if not (f > 0.0):
+            # Zero or negative time-to-face: stagnation/divide cell, or a cell
+            # whose flow points back through the face just crossed. Stop rather
+            # than oscillate; the caller clips to the active box.
+            break
+        if f >= rem:
+            x += vx * rem
+            y += vy * rem
+            break
+
+        x += vx * f
+        y += vy * f
+        rem -= f
+
+        # MODPATH emits ONE vertex per face crossing, so record the point here:
+        # the walk has just landed ON the face and the cell state has not
+        # advanced yet. The caller supplies the step start and the clipped
+        # endpoint, giving [start, crossings..., end] rather than MODPATH's own
+        # [start, start, crossings..., end, end]. The dropped endpoint
+        # duplicates are provably neutral: calculatePathLength (env_base.py)
+        # sums sqrt(dx**2 + dy**2) over i=1..n-1, so a zero-length segment
+        # contributes exactly 0.0.
+        if collect:
+            cx[n_cross] = x
+            cy[n_cross] = y
+            n_cross += 1
+
+        # Advance the cell state across the face.
+        if tx < ty:
+            if vx > 0.0:
+                col += 1
+            elif vx < 0.0:
+                col -= 1
+            if col < 0 or col > last_col:
+                break
+        else:
+            if vy > 0.0:
+                row -= 1
+            elif vy < 0.0:
+                row += 1
+            if row < 0 or row > last_row:
+                break
+
+    # Clip to domain. The caller then clips to the ACTIVE-CELL box.
+    if x < 0.0:
+        x = 0.0
+    if x > extentX:
+        x = extentX
+    if y < 0.0:
+        y = 0.0
+    if y > extentY:
+        y = extentY
+
+    return x, y, cx, cy, n_cross
+
+
+def _advect_particle(h_int, px, py, nrow, ncol, K, dRow, dCol, dt,
+                     extentX, extentY,
+                     chd_w=0.0, chd_e=0.0, chd_n=0.0, chd_s=0.0,
+                     collect=False):
+    """Python front end for the njit kernel _advect_particle_kernel.
+
+    Exists only to preserve the historical (px_new, py_new) return contract.
+    An njit function cannot return a variable-length Python list and cannot
+    unify two different tuple shapes across a branch, so the kernel always
+    returns (px_new, py_new, cx, cy, n_cross) and THIS function trims it:
+
+        collect=False -> (px_new, py_new)
+        collect=True  -> (px_new, py_new, cx, cy, n_cross)
+
+    cx/cy are length-_POLLOCK_MAX_CROSSINGS buffers; only the first n_cross
+    entries are meaningful. The extra Python frame costs about a microsecond
+    per particle step, i.e. far below the PCG solve it wraps.
+
+    See _advect_particle_kernel for the physics, the velocity scheme and the
+    north-origin row convention; the arguments are passed through unchanged.
+    """
+    x_new, y_new, cx, cy, n_cross = _advect_particle_kernel(
+        h_int, px, py, nrow, ncol, K, dRow, dCol, dt,
+        extentX, extentY, chd_w, chd_e, chd_n, chd_s, collect,
+    )
+    if collect:
+        return x_new, y_new, cx, cy, n_cross
     return x_new, y_new
 
 
@@ -389,6 +551,13 @@ class NumbaSolverMixin:
             well_i_arr = np.array(well_rows, dtype=np.int64)
             well_j_arr = np.array(well_cols, dtype=np.int64)
             well_q_arr = np.array(well_rates, dtype=np.float64)
+            # Volumetric rate -> specific discharge: the matrix rows are
+            # MODFLOW's cell equations divided by the cell area (conductance
+            # = K*M/dx^2, storage = Sy/dt), so Q [L^3/T] must enter as
+            # Q / (dRow * dCol) [L/T]. Raw Q over-strengthens the sink by
+            # 1/(dRow*dCol). At 100x100 that factor is 1.0, which hid the
+            # defect from 100x100 parity checks.
+            well_q_arr = well_q_arr / (self._nb_dRow * self._nb_dCol)
         else:
             well_i_arr = np.array([], dtype=np.int64)
             well_j_arr = np.array([], dtype=np.int64)
@@ -430,18 +599,47 @@ class NumbaSolverMixin:
         # modpath_runner (the MODFLOW reference) fixes at particle release
         # and never overwrites, so they must not drive the physics position.
         px, py = self.particleCoords[0], self.particleCoords[1]
-        px_new, py_new = _advect_particle(
+        px_new, py_new, cx, cy, n_cross = _advect_particle(
             h_new_int, px, py,
             self.nRow, self.nCol, K, dRow, dCol, dt,
-            self.extentX, self.extentY
+            self.extentX, self.extentY,
+            chd_w, chd_e, chd_n, chd_s,
+            collect=True
         )
+
+        # Clip to the ACTIVE-CELL extent, matching the direct solver and the
+        # MODPATH reference: ibound <= 0 cells are impassable, so crediting
+        # displacement inside them inflates the path length (and the reward).
+        # Done at the call site so the njit kernel signature is unchanged.
+        xmin, xmax, ymin, ymax = self.surrogate_active_box()
+        px_new = max(xmin, min(xmax, px_new))
+        py_new = max(ymin, min(ymax, py_new))
+        # Clip every recorded crossing with the SAME box as the endpoint, so a
+        # vertex can never claim travel inside an impassable ibound <= 0 cell
+        # that the endpoint itself was denied (MODPATH never enters one).
+        cx = np.clip(cx[:n_cross], xmin, xmax)
+        cy = np.clip(cy[:n_cross], ymin, ymax)
 
         # Update state (particleX/particleY stay spawn-anchored, as modpath_runner does)
         self.particleCoords = [px_new, py_new, self.particleZ]
 
-        self.trajectories['x'].append(np.array([px, px_new]))
-        self.trajectories['y'].append(np.array([py, py_new]))
-        self.trajectories['z'].append(np.array([self.particleZ, self.particleZ]))
+        # MODPATH-style vertex list for this step: [start, crossings..., end].
+        # MODPATH's own format duplicates both endpoints ([start, start, ...,
+        # end, end]); those duplicates are deliberately dropped because they
+        # contribute EXACTLY zero to calculatePathLength, which sums
+        # sqrt(dx**2 + dy**2) over consecutive pairs. When n_cross == 0 this
+        # reduces bit-identically to the previous 2-point chord array.
+        #
+        # z MUST carry the same length as x and y: render.py builds polylines
+        # from trajectories['x']/['y'] indexed against 'z', so a shorter z
+        # desynchronises every polyline.
+        xs = np.concatenate(([float(px)], cx, (float(px_new),)))
+        ys = np.concatenate(([float(py)], cy, (float(py_new),)))
+        zs = np.full(xs.shape[0], self.particleZ, dtype=np.float64)
+
+        self.trajectories['x'].append(xs)
+        self.trajectories['y'].append(ys)
+        self.trajectories['z'].append(zs)
 
         self.heads = h_3d
         self.times = [1.0]

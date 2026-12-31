@@ -1154,6 +1154,42 @@ class EnvBaseMixin:
         dy = self.extentY - particle[1] - well[1]  # Y correction as per coordinate system
         return sqrt(dx**2 + dy**2)
 
+    def surrogate_active_box(self):
+        """Return the (xmin, xmax, ymin, ymax) extent of the active cells.
+
+        MODPATH cannot advect a particle into a cell with ibound <= 0, so its
+        pathline is truncated at the active-cell face and never credits path
+        length inside that cell. The surrogate solvers must clip to the same
+        box, otherwise they advect into an impassable cell and book the whole
+        overshoot as travelled distance. Derived from the model's own ibound,
+        so it degrades to the full domain extent (a no-op clip) when every
+        cell is active.
+
+        Returns:
+            tuple: (xmin, xmax, ymin, ymax) in model coordinates.
+
+        """
+        ibound = getattr(self, 'ibound', None)
+        full = (self.minX, self.minX + self.extentX,
+                self.minY, self.minY + self.extentY)
+        if ibound is None:
+            return full
+        arr = np.asarray(ibound)
+        if arr.ndim == 3:
+            arr = arr[0]
+        active = arr > 0
+        if not active.any():
+            return full
+        cols = np.nonzero(active.any(axis=0))[0]
+        rows = np.nonzero(active.any(axis=1))[0]
+        # Array col c spans x in [c*dCol, (c+1)*dCol]; array row 0 is the
+        # northern edge, so row r spans y in [extentY-(r+1)*dRow,
+        # extentY-r*dRow] (the same mapping _advect_particle uses).
+        return (self.minX + cols.min() * self.dCol,
+                self.minX + (cols.max() + 1) * self.dCol,
+                self.minY + self.extentY - (rows.max() + 1) * self.dRow,
+                self.minY + self.extentY - rows.min() * self.dRow)
+
     def check_boundaries(self):
         """
         Check if the particle has reached any boundary and update done/reward.
