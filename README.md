@@ -3,14 +3,14 @@
 > **Simulated groundwater-flow environments for reinforcement learning.**
 > Train and benchmark RL agents on MODFLOW-powered physics — no GPU, no cluster, 16 cores ≈ 1–2 days to beat human operators.
 
-![banner](flopyarcade/examples/banner.png)
+![banner](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/banner.png)
 
 [![PyPI](https://img.shields.io/pypi/v/flopyarcade.svg)](https://pypi.org/project/flopyarcade/)
 [![Tests](https://github.com/philipphoehn/flopyarcade/actions/workflows/test.yml/badge.svg)](https://github.com/philipphoehn/flopyarcade/actions)
-[![Coverage](https://codecov.io/gh/philipphoehn/flopyarcade/branch/main/graph/badge.svg)](https://codecov.io/gh/philipphoehn/flopyarcade)
+[![Coverage](https://codecov.io/gh/philipphoehn/flopyarcade/graph/badge.svg)](https://codecov.io/gh/philipphoehn/flopyarcade)
 [![Python](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/license-GPLv3-green.svg)](LICENSE)
-[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/philipphoehn/flopyarcade/master)
+[![License](https://img.shields.io/badge/license-GPLv3-green.svg)](https://github.com/philipphoehn/flopyarcade/blob/HEAD/LICENSE)
+[![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/philipphoehn/flopyarcade/HEAD)
 
 ---
 
@@ -46,7 +46,7 @@ The idea: provide benchmarking environments and examples to the groundwater comm
 
 > 💡 **Why it matters:** What is encapsulated in a game here can be envisioned as real-world operation of an arbitrary groundwater system. You can similarly optimize and test policy models for real-time site operation.
 
-See the [preprint](preprint_FloPyArcade.pdf) for the full technical description.
+See the [preprint](https://github.com/philipphoehn/flopyarcade/blob/HEAD/preprint_FloPyArcade.pdf) for the full technical description.
 
 ---
 
@@ -168,7 +168,7 @@ flopyarcade/                        # CORE — Gymnasium environments
 │   ├── train_rllib_ppo.py          # Ray RLlib PPO trainer
 │   ├── train_rllib_appo.py         # Ray RLlib APPO trainer
 │   ├── train_rllib_impala.py       # Ray RLlib IMPALA trainer
-│   ├── train_rllib_es.py           # Ray RLlib Evolution Strategies
+│   ├── train_rllib_es.py           # RLlib PPO trainer (ES removed upstream)
 │   ├── train_dqn.py                # Classic Double DQN trainer
 │   ├── train_neuroevolution.py     # Genetic / novelty-search trainer
 │   ├── train_cmaes.py              # CMA-ES trainer
@@ -302,31 +302,31 @@ Environment variables: `PYTHONWARNINGS=ignore::ResourceWarning` recommended for 
 
 | 1s-d | 2s-d | 3s-d |
 |------|------|------|
-| ![1s-d](flopyarcade/examples/environments/1s-d.gif) | ![2s-d](flopyarcade/examples/environments/2s-d.gif) | ![3s-d](flopyarcade/examples/environments/3s-d.gif) |
+| ![1s-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/1s-d.gif) | ![2s-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/2s-d.gif) | ![3s-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/3s-d.gif) |
 
 | 1r-d | 2r-d | 3r-d |
 |------|------|------|
-| ![1r-d](flopyarcade/examples/environments/1r-d.gif) | ![2r-d](flopyarcade/examples/environments/2r-d.gif) | ![3r-d](flopyarcade/examples/environments/3r-d.gif) |
+| ![1r-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/1r-d.gif) | ![2r-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/2r-d.gif) | ![3r-d](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/3r-d.gif) |
 
 | 1s-c | 2s-c | 3s-c |
 |------|------|------|
-| ![1s-c](flopyarcade/examples/environments/1s-c.gif) | ![2s-c](flopyarcade/examples/environments/2s-c.gif) | ![3s-c](flopyarcade/examples/environments/3s-c.gif) |
+| ![1s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/1s-c.gif) | ![2s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/2s-c.gif) | ![3s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/3s-c.gif) |
 
 | 1r-c | 2r-c | 3r-c |
 |------|------|------|
-| ![1r-c](flopyarcade/examples/environments/1r-c.gif) | ![2r-c](flopyarcade/examples/environments/2r-c.gif) | ![3r-c](flopyarcade/examples/environments/3r-c.gif) |
+| ![1r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/1r-c.gif) | ![2r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/2r-c.gif) | ![3r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/3r-c.gif) |
 
 | 4s-c | 4r-c | 5s-c |
 |------|------|------|
-| ![4s-c](flopyarcade/examples/environments/4s-c.gif) | ![4r-c](flopyarcade/examples/environments/4r-c.gif) | ![5s-c](flopyarcade/examples/environments/5s-c.gif) |
+| ![4s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/4s-c.gif) | ![4r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/4r-c.gif) | ![5s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/5s-c.gif) |
 
 | 5s-c-cost | 5r-c | 6s-c |
 |------|------|------|
-| ![5s-c-cost](flopyarcade/examples/environments/5s-c-cost.gif) | ![5r-c](flopyarcade/examples/environments/5r-c.gif) | ![6s-c](flopyarcade/examples/environments/6s-c.gif) |
+| ![5s-c-cost](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/5s-c-cost.gif) | ![5r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/5r-c.gif) | ![6s-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/6s-c.gif) |
 
 | 6r-c | 0s-c |
 |------|------|
-| ![6r-c](flopyarcade/examples/environments/6r-c.gif) | (experimental) |
+| ![6r-c](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/environments/6r-c.gif) | (experimental) |
 
 </details>
 
@@ -343,12 +343,12 @@ Score comparison across four operator types on 1s-d, 2s-d, 3s-d:
 
 > The optimized policy model significantly outperforms human control.
 
-![Benchmarks](flopyarcade/examples/benchmarkcontrolexample.gif)
+![Benchmarks](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/benchmarkcontrolexample.gif)
 
 | Metric | Image |
 |--------|-------|
-| Average score evolution | ![Evolutions](flopyarcade/examples/benchmarks_averageEvolutions.png) |
-| Operator scores | ![Scores](flopyarcade/examples/benchmarks_operatorScores.png) |
+| Average score evolution | ![Evolutions](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/benchmarks_averageEvolutions.png) |
+| Operator scores | ![Scores](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/benchmarks_operatorScores.png) |
 
 **Reproduce:**
 
@@ -453,7 +453,7 @@ python -m flopyarcade.surrogates.greens_build --all --ngrid 50
 python -m flopyarcade.play3d --envtype 3s-d
 ```
 
-![3D environment](flopyarcade/examples/envtypes_3d.gif)
+![3D environment](https://raw.githubusercontent.com/philipphoehn/flopyarcade/HEAD/flopyarcade/examples/envtypes_3d.gif)
 
 ---
 
@@ -480,7 +480,7 @@ Download pre-built EXEs from [GitHub Releases](https://github.com/philipphoehn/f
 
 ### macOS
 
-Built via PyInstaller. See [`build-branch/`](build-branch/) for the build workflow.
+Built via PyInstaller from [`mac-build/`](https://github.com/philipphoehn/flopyarcade/blob/HEAD/mac-build); see [`.github/workflows/build-mac-prototype.yml`](https://github.com/philipphoehn/flopyarcade/blob/HEAD/.github/workflows/build-mac-prototype.yml) for the build workflow.
 
 ---
 
@@ -525,7 +525,7 @@ Pull requests and constructive discussions are welcome.
 
 ## What's Next
 
-See [ROADMAP.md](ROADMAP.md) for the full prioritized backlog. Highlights:
+See [ROADMAP.md](https://github.com/philipphoehn/flopyarcade/blob/HEAD/ROADMAP.md) for the full prioritized backlog. Highlights:
 
 - [ ] MODFLOW 6 BMI: in-memory data exchange (eliminate disk I/O)
 - [ ] Distributed training on GPU clusters via Ray
@@ -548,13 +548,13 @@ See [ROADMAP.md](ROADMAP.md) for the full prioritized backlog. Highlights:
 }
 ```
 
-Preprint: [preprint_FloPyArcade.pdf](preprint_FloPyArcade.pdf)
+Preprint: [preprint_FloPyArcade.pdf](https://github.com/philipphoehn/flopyarcade/blob/HEAD/preprint_FloPyArcade.pdf)
 
 ---
 
 ## License
 
-[GNU GPLv3](LICENSE)
+[GNU GPLv3](https://github.com/philipphoehn/flopyarcade/blob/HEAD/LICENSE)
 
 ---
 
