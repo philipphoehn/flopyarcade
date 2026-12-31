@@ -3,7 +3,7 @@ requires = ["setuptools >= 64", "wheel"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "flopyarcade"
-version = "0.8.13"
+version = "0.8.14"
 description="Simulated groundwater flow environments for reinforcement learning."
 readme = "README.md"
 urls = {Homepage = "https://github.com/philipphoehn/flopyarcade", Documentation = "https://flopyarcade.readthedocs.io"}
@@ -72,6 +72,7 @@ dev = [
 	"pytest",
 	"pytest-cov",
 	"coverage",
+	"pytest-xdist >= 3.5",
 	# Declared explicitly: test_simulator_abi.py reads dependency constraints
 	# with it. Relying on a transitive install made that check skip vacuously.
 	"packaging >= 23",
@@ -143,3 +144,82 @@ omit = [
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
+
+[tool.mypy]
+exclude = ["^build/", "^_build/"]
+
+[[tool.mypy.overrides]]
+module = "cma.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "evotorch.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "flopy.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "h5py.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "joblib.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "keras.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "mlflow.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "mpl_toolkits.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "onnxruntime.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "optuna.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "pandas.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "pathos.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "psutil.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "pygifsicle.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "ray.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "scipy.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "sklearn.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "tensorflow.*"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "tqdm.*"
+ignore_missing_imports = true

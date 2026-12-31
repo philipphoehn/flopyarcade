@@ -92,6 +92,24 @@ jobs:
         run: python -m flopyarcade.fetch --verify --all
       - name: Probe simulator ABI (fail closed, seconds not minutes)
         run: python -m pytest flopyarcade/tests/test_simulator_abi.py -q -p no:cacheprovider
+      # Runs here, not in `lint`: the ratchet's count is only meaningful with the
+      # project's dependencies installed. A deps-free job re-reports every missing
+      # stub as an error and the gate fails for a reason unrelated to typing debt.
+      # mypy is pinned to the version `.mypy_baseline` was measured under; an
+      # unpinned checker can move the count on its own and defeat the ratchet.
+      - name: Typing ratchet (mypy)
+        run: |
+          pip install --no-cache-dir mypy==2.4.1
+          python tools/mypy_ratchet.py
+      - name: Upload mypy baseline
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mypy-baseline
+          path: .mypy_baseline
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
       - name: Run tests (fast)
         run: pytest flopyarcade/tests/ -v --timeout=1800 -m "not slow" --ignore=flopyarcade/tests/test_cov_render.py --ignore=flopyarcade/tests/test_cov_envbase.py --cov=flopyarcade --cov-report=xml:coverage-fast.xml
       - name: Upload coverage
@@ -295,7 +313,7 @@ jobs:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL || true
       - name: Install
-        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
+        run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov pytest-xdist
       - name: Restore cached artifacts
         id: cache-artifacts
         uses: actions/cache@v4
@@ -311,8 +329,14 @@ jobs:
         run: python -m flopyarcade.fetch --all
       - name: Verify artifacts for THIS platform (fail closed)
         run: python -m flopyarcade.fetch --verify --all
+      # -n 4 matches ubuntu-latest's 4 vCPU rather than -n auto, which would
+      # oversubscribe on a larger runner. No --dist loadfile: the slow tier has
+      # three ~7-minute play cases and pinning them per-file would serialise them
+      # back onto one worker. Per-worker MODFLOW workspaces come from _wskeys.py.
+      # The fast, isolated and flakes jobs stay serial: flakes runs the tier twice
+      # to compare failures, and rescheduling would confound that signal.
       - name: Run tests (slow)
-        run: pytest flopyarcade/tests/ -v --timeout=3600 -m "slow" --cov=flopyarcade --cov-report=xml:coverage-slow.xml --cov-report=term-missing
+        run: pytest flopyarcade/tests/ -v --timeout=3600 -m "slow" -n 4 --cov=flopyarcade --cov-report=xml:coverage-slow.xml --cov-report=term-missing
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@v7

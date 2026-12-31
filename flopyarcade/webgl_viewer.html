@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FloPyArcade 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⬢</text></svg>">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a12; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; }
+  #canvas { width: 100vw; height: 100vh; display: block; }
+  #hud {
+    position: fixed; top: 14px; left: 14px; color: #00ffcc;
+    font-size: 13px; pointer-events: none; z-index: 10;
+    text-shadow: 0 0 8px #00ffcc44;
+  }
+  #hud h1 { font-size: 17px; margin-bottom: 4px; letter-spacing: 1px; }
+  #hud .info { opacity: 0.7; font-size: 12px; line-height: 1.5; }
+  #controls {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 10px; align-items: center; z-index: 10;
+    background: #111122cc; padding: 8px 16px; border-radius: 12px;
+    border: 1px solid #00ffcc22;
+  }
+  #controls button {
+    background: #00ffcc11; color: #00ffcc; border: 1px solid #00ffcc44;
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    transition: all 0.2s;
+  }
+  #controls button:hover { background: #00ffcc33; }
+  #controls button.active { background: #00ffcc55; }
+  #controls label { color: #ffffffaa; font-size: 12px; }
+  #controls input[type=range] { width: 80px; accent-color: #00ffcc; }
+  #status { position: fixed; top: 14px; right: 14px; color: #ff6644; font-size: 12px; z-index: 10; }
+  #error-banner {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #ff4444; font-size: 18px; z-index: 20; display: none;
+    background: #111122ee; padding: 20px 40px; border-radius: 12px;
+    border: 1px solid #ff444466; text-align: center;
+  }
+  #legend {
+    position: fixed; right: 14px; top: 50%; transform: translateY(-50%);
+    width: 24px; height: 200px; border-radius: 4px; z-index: 10;
+    border: 1px solid #ffffff22;
+  }
+  #legend-labels { position: fixed; right: 44px; top: 50%; transform: translateY(-50%); z-index: 10; color: #ffffff88; font-size: 11px; text-align: right; height: 200px; display: flex; flex-direction: column; justify-content: space-between; }
+  #controls-hint { position: fixed; bottom: 60px; left: 50%; transform: translateX(-50%); color: #ffffff44; font-size: 11px; pointer-events: none; z-index: 10; }
+  /* Solver toggle lives in the bottom controls panel next to Play/Pause/Step. */
+  #controls .ctrl-sep { width: 1px; height: 22px; background: #00ffcc33; margin: 0 2px; }
+  #controls .solver-group { display: flex; gap: 6px; align-items: center; }
+  #controls .solver-group .solver-title { color: #ffffffaa; font-size: 11px; letter-spacing: 1px; }
+  #controls .solver-group button { padding: 6px 12px; font-size: 12px; }
+  #controls .solver-group button:disabled { opacity: 0.35; cursor: not-allowed; }
+  /* Colourbar (legend) label, rotated beside the gradient bar. */
+  #legend-title {
+    position: fixed; right: 1px; top: 50%; transform: translateY(-50%) rotate(180deg);
+    writing-mode: vertical-rl; color: #ffffffcc; font-size: 12px;
+    letter-spacing: 0.4px; white-space: nowrap; z-index: 10; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hud">
+  <h1>&#11042; FloPyArcade 3D</h1>
+  <div class="info" id="info">Connecting...</div>
+</div>
+<div id="status"></div>
+<div id="error-banner"><strong>⚠ No head data</strong><br><span id="error-msg"></span></div>
+<div id="legend"></div>
+<div id="legend-title">hydraulic head [m]</div>
+<div id="legend-labels"><span id="legend-max"></span><span id="legend-min"></span></div>
+<div id="controls">
+  <button id="btn-play">&#9654; Play</button>
+  <button id="btn-pause">&#9646;&#9646; Pause</button>
+  <button id="btn-step">&#9197; Step</button>
+  <label>Speed <input type="range" id="speed-slider" min="0.25" max="4" step="0.25" value="1"><span id="speed-val">1x</span></label>
+  <span class="ctrl-sep"></span>
+  <span class="solver-group">
+    <span class="solver-title">SOLVER</span>
+    <button id="btn-solver-surrogate" title="Greens-function surrogate solver">Surrogate</button>
+    <button id="btn-solver-modflow" title="MODFLOW + MODPATH solver" class="active">MODFLOW</button>
+  </span>
+</div>
+<div id="controls-hint">Left-drag: rotate &middot; Right-drag: pan &middot; Scroll: zoom &middot; Space: play/pause &middot; . : step</div>
+<canvas id="canvas"></canvas>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.164.1/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Line2 } from 'three/addons/lines/Line2.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+
+// Perf: every DOM node this module touches is resolved once instead of on
+// every frame. Declared before the first call: the `const` cache must be
+// initialised before any top-level byId() runs or the module hits the TDZ.
+// Perf: the HUD, legend, status banner and control buttons were re-resolved by
+// id on every frame. The DOM is static by the time this module runs (the
+// script tag sits at the end of <body>), so each id is looked up once.
+const _domCache = Object.create(null);
+function byId(id) {
+  let node = _domCache[id];
+  if (node === undefined) {
+    node = document.getElementById(id);
+    _domCache[id] = node;
+  }
+  return node;
+}
+
+// Perf: assigning textContent/innerHTML rebuilds the text node and invalidates
+// layout even when the value has not changed, and the HUD numbers only change
+// on some frames. Writing only on change keeps steady-state frames free.
+function setText(id, txt) {
+  const el = byId(id);
+  if (el && el.textContent !== txt) el.textContent = txt;
+}
+function setHTML(id, html) {
+  const el = byId(id);
+  if (el && el.innerHTML !== html) el.innerHTML = html;
+}
+
+// ─── Scene setup ───
+const canvas = byId('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0a0a12);
+// Perf: no object in this scene ever sets receiveShadow, so the enabled shadow
+// map ran a full depth pass into an empty texture every frame with no visible
+// effect. Off by default; re-enable if a shadow-receiving mesh is added.
+renderer.shadowMap.enabled = false;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0a12, 0.0006);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 50000);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+// ─── Domain centring ───
+// The grid used to be drawn from (minX, minY) into the +x/+z quadrant while
+// the orbit target sat at the origin, so the domain (and everything drawn on
+// it) fell off-screen. All planar coordinates are now shifted by ox/oy so the
+// domain is centred on the world origin, and the camera/target is fitted once.
+let ox = 0;      // world-x offset applied to every planar x
+let oy = 0;      // world-z offset applied to every planar y
+let cellSize = 1.0;
+// Grid frame of the head array, refreshed each frame by updateSurface().
+let sMinX = 0, sMinY = 0, sDX = 1, sDY = 1, sNROW = 1;
+let sNCol = 1;        // grid columns of the current head field
+let sHeads = null;    // current head field, indexed [row][col]
+let sZBot = 0;        // zBot of the current field (draping needs it)
+let sZExag = 1;       // vertical exaggeration of the current field
+// Planar -> world helpers that use the surface's own mapping verbatim.
+// Surface writes cell (i, j) to world (x = j*dx + ox, z = (nrow-1-i)*dy + oy), and the
+// head array's first index tracks planar y from the south (row 0 = minY), so an overlay
+// at planar (x, y) must map to row i = (y-minY)/dy and column j = (x-minX)/dx first.
+// Composing that with the surface mapping mirrors the planar-y axis exactly as the
+// surface does; without it the well/zone/trajectory sat on the opposite axis from the
+// pumping depression (empirically: detrended head residual minimum tracks row = y).
+function worldXOf(x) { return x - sMinX + ox; }
+function worldZOf(y) { return (sNROW - 1 - (y - sMinY) / sDY) * sDY + oy; }
+let fitted = false;
+
+function fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag) {
+  const maxExt = Math.max(extentX, extentY);
+  const midHead = (headMin + headMax) / 2;
+  const ySurf = zBot + (midHead - zBot) * zExag;
+  const dist = maxExt * 1.6;
+  controls.target.set(0, ySurf, 0);
+  camera.position.set(dist * 0.55, ySurf + dist * 0.5, dist * 0.55);
+  camera.near = Math.max(dist / 1000, 0.01);
+  camera.far = dist * 50;
+  camera.updateProjectionMatrix();
+  controls.update();
+  fitted = true;
+}
+
+// Lighting
+const ambient = new THREE.AmbientLight(0x404060, 0.8);
+scene.add(ambient);
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(200, 300, 200);
+dirLight.castShadow = true;
+scene.add(dirLight);
+const neon = new THREE.PointLight(0x00ffcc, 1.5, 800);
+neon.position.set(0, 100, 0);
+scene.add(neon);
+
+// ─── Surface mesh (pre-allocated, updated in-place) ───
+let surfaceMesh = null;
+let surfaceGeo = null;
+
+// ─── Particle trail: instanced beads ───
+// WebGL ignores LineBasicMaterial.linewidth, so the trail used to be a
+// 1px wire that vanished at any zoom. Every particle history is now drawn
+// as a chain of real spheres whose radius is derived from the cell size.
+const MAX_PATHS = 8;
+const MAX_BEADS = 1500;
+const beadGeo = new THREE.SphereGeometry(1, 12, 8);
+const beadMat = new THREE.MeshPhongMaterial({ shininess: 60, emissiveIntensity: 0.6 });
+const beads = new THREE.InstancedMesh(beadGeo, beadMat, MAX_BEADS);
+beads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+beads.frustumCulled = false;
+beads.count = 0;
+beads.visible = false;
+scene.add(beads);
+
+// Larger emissive marker at each path's current position
+const tipGeo = new THREE.SphereGeometry(1, 18, 12);
+const TRAJ_RED = 0xff0000; // same red the 2D render uses (render.py: colors[:, 0] = 1.0)
+const tipMat = new THREE.MeshPhongMaterial({ color: TRAJ_RED, emissive: TRAJ_RED, emissiveIntensity: 0.9 });
+const tipMarkers = [];
+for (let i = 0; i < MAX_PATHS; i++) {
+  const m = new THREE.Mesh(tipGeo, tipMat);
+  m.visible = false;
+  scene.add(m);
+  tipMarkers.push(m);
+}
+
+// ─── Contour lines draped on the head surface (EDIT 2) ───
+// render.py::renderContourLines plots linspace(min(head), max(head), 30) levels
+// with alpha=0.5 and passes no colours, so matplotlib resolves them from its
+// default image colormap (rcParams['image.cmap'] = viridis) sampled per level.
+// The 3D surface carries
+// the same contours: one fat line object per level, in the same colours, thin
+// (linewidth in px) and semi-transparent, lifted just above the mesh so they
+// read as contours instead of z-fighting with the surface.
+const MAX_CONTOUR_LEVELS = 32;
+// Segment capacity preallocated per contour level (the live load is ~120).
+const CONTOUR_SEG_CAP = 1024;
+const contourLines = [];
+// A segment buffer bound once per level. three r164's setPositions() uses a
+// Float32Array as-is instead of copying it, so the geometry keeps the very
+// array we hand in and later frames only rewrite its used prefix in place.
+function bindContourBuffer(line, cap) {
+  const buf = new Float32Array(cap * 6);
+  const geo = new LineSegmentsGeometry();
+  geo.setPositions(buf);
+  geo.instanceCount = 0;
+  if (line.geometry && line.geometry !== geo) line.geometry.dispose();
+  line.geometry = geo;
+  line.userData.buf = buf;
+  line.userData.segCap = cap;
+  return buf;
+}
+for (let i = 0; i < MAX_CONTOUR_LEVELS; i++) {
+  const mat = new LineMaterial({
+    color: 0xffffff, linewidth: 1.6, worldUnits: false,
+    transparent: true, opacity: 1.0
+  });
+  mat.resolution.set(window.innerWidth, window.innerHeight);
+  const line = new LineSegments2(new LineSegmentsGeometry(), mat);
+  line.frustumCulled = false;
+  line.visible = false;
+  line.userData.n = 0;
+  scene.add(line);
+  contourLines.push(line);
+}
+
+// ─── Connected trajectory lines: fat red Line2 per path ───
+// Beads alone leave visible gaps between stops; the 2D render draws a continuous
+// red polyline, so each path also gets a screen-space fat line (linewidth in px).
+const trajLines = [];
+const trajLineMats = [];
+for (let i = 0; i < MAX_PATHS; i++) {
+  const mat = new LineMaterial({ color: TRAJ_RED, linewidth: 3.5, worldUnits: false });
+  mat.resolution.set(window.innerWidth, window.innerHeight);
+  const line = new Line2(new LineGeometry(), mat);
+  line.frustumCulled = false;
+  line.visible = false;
+  line.userData.n = 0;
+  scene.add(line);
+  trajLines.push(line);
+  trajLineMats.push(mat);
+}
+function updateTrajLineResolution() {
+  const size = renderer.getSize(new THREE.Vector2());
+  for (const mat of trajLineMats) mat.resolution.set(Math.max(size.x, 1), Math.max(size.y, 1));
+}
+
+// Scratch objects reused every frame (no per-frame allocation)
+const _m4 = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _pos = new THREE.Vector3();
+const _scl = new THREE.Vector3();
+const _col = new THREE.Color();
+
+// Well pool (max 20): unit cylinders scaled per frame, so the marker
+// radius/height follow the cell size instead of a fixed 3x60 world unit
+// box that was invisible on a 100-unit domain.
+const MAX_WELLS = 20;
+const wellMeshes = [];
+for (let i = 0; i < MAX_WELLS; i++) {
+  const well = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 1, 16),
+    new THREE.MeshPhongMaterial({ color: 0x00ffcc, emissive: 0x00ffcc, emissiveIntensity: 0.35 })
+  );
+  well.visible = false;
+  scene.add(well);
+  wellMeshes.push(well);
+}
+
+// Protection zone: a thin BOUNDARY RING DRAPED onto the head field.
+// This used to be a filled radial disc (and before that a flat CircleGeometry
+// pinned to the zone centre's head height, which floated on the rising side of
+// the cone and sank into the falling side at zExaggeration = 10). A protection
+// zone is a boundary, not an area, so the fill is gone: what remains is a
+// narrow annulus ribbon whose OUTER edge sits exactly at radius = wellRadius.
+// Like every other on-surface overlay, each vertex is rebuilt in world space
+// every frame and lifted onto the rendered mesh by drapeYAt() plus the ONE
+// shared surfaceLift(), so the ring traces the cone depression.
+const MAX_RINGS = 8;
+const ZONE_SEGS = 64;    // angular subdivisions of the ribbon
+const ZONE_ROWS = 2;     // radial rows: inner edge (radius - band), outer edge
+function makeZoneGeometry(rows) {
+  const geo = new THREE.BufferGeometry();
+  // Closed ribbon topology: quads between CONSECUTIVE radial rows only. There
+  // is no centre vertex and no radial span across the interior, so this
+  // geometry cannot fill the zone. Column ZONE_SEGS repeats the angle of
+  // column 0, which is what closes the loop without a seam.
+  const n = Math.max(rows | 0, 2);
+  const verts = n * (ZONE_SEGS + 1);
+  geo.setAttribute('position',
+                  new THREE.BufferAttribute(new Float32Array(verts * 3), 3));
+  const idx = [];
+  for (let r = 0; r < n - 1; r++) {
+    for (let s = 0; s < ZONE_SEGS; s++) {
+      const a = r * (ZONE_SEGS + 1) + s;
+      const b = a + ZONE_SEGS + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  geo.setIndex(idx);
+  geo.userData.radialRows = n;
+  return geo;
+}
+
+// Radial thickness of the boundary ribbon. It is an outline, so it must stay
+// thin next to the zone (it may never eat into the interior) while remaining a
+// few screen pixels wide when zoomed out -- the same pixel-floor reasoning
+// that keeps the well casing and the particle beads visible.
+function zoneBandWidth(radius, cellSize, wxpp) {
+  const r = isNum(radius) ? radius : 0;
+  if (!(r > 0)) return 0;
+  const want = Math.max(cellSize * 0.35, wxpp * 3.0);
+  return Math.min(Math.max(want, wxpp), r * 0.45);
+}
+
+// The radii the ring is built from: the outer edge exactly on the zone
+// boundary radius (= env.wellRadius for the main well), the inner edge one
+// band inside it. Returns the outer radius unchanged so the ring traces the
+// boundary rather than an offset copy of it.
+function zoneRingRadii(radius, band) {
+  const r = isNum(radius) ? radius : 0;
+  const b = Math.min(Math.max(isNum(band) ? band : 0, 0), r);
+  return [r - b, r];
+}
+
+// Place every ribbon vertex of one zone ring. Planar radius comes from
+// `radii` around (cx, cy); the height comes from the SAME shared on-surface
+// drape the well casing, the contour lines and the particle use -- the
+// triangle-exact head sample at each vertex plus the one shared lift -- so the
+// boundary rests on the draped head field instead of on the zone centre's
+// single head height.
+function fillZoneRing(geo, cx, cy, radii, zBot, zExag, lift, fallback) {
+  const posAttr = geo.attributes.position;
+  const rows = geo.userData.radialRows;
+  for (let r = 0; r < rows; r++) {
+    const rad = radii[r];
+    for (let s = 0; s <= ZONE_SEGS; s++) {
+      const ang = (2 * Math.PI * s) / ZONE_SEGS;
+      const px = cx + rad * Math.cos(ang);
+      const py = cy + rad * Math.sin(ang);
+      const draped = drapeYAt(px, py, zBot, zExag, fallback);
+      const y = (isNum(draped) ? draped : headY(fallback, zBot, zExag)) + lift;
+      const o = (r * (ZONE_SEGS + 1) + s) * 3;
+      posAttr.array[o] = worldXOf(px);
+      posAttr.array[o + 1] = y;
+      posAttr.array[o + 2] = worldZOf(py);
+    }
+  }
+  posAttr.needsUpdate = true;
+}
+const ringMeshes = [];
+for (let i = 0; i < MAX_RINGS; i++) {
+  const ring = new THREE.Mesh(
+    makeZoneGeometry(ZONE_ROWS),
+    new THREE.MeshBasicMaterial({
+      color: 0x00ffcc, transparent: true, opacity: 0.55,
+      side: THREE.DoubleSide, depthWrite: false
+    })
+  );
+  // World-space positions change every frame, so a cached bounding sphere
+  // would cull the ring at the wrong time.
+  ring.frustumCulled = false;
+  ring.visible = false;
+  scene.add(ring);
+  ringMeshes.push(ring);
+}
+
+// World units covered by one screen pixel at the current camera distance.
+// Everything drawn on the head surface is floored by this so no marker can
+// collapse below one pixel (the old fixed 3x60 well box vanished entirely).
+function worldPerPixel() {
+  const dist = Math.max(camera.position.distanceTo(controls.target), 1e-3);
+  const vFov = (camera.fov * Math.PI) / 180;
+  return (2 * Math.tan(vFov / 2) * dist) / Math.max(window.innerHeight, 1);
+}
+
+// Same vertical transform the surface uses: head -> world y
+function headY(h, zBot, zExag) {
+  return zBot + (h - zBot) * zExag;
+}
+
+// ─── On-surface draping (TASK 1) ───
+// The surface mesh places grid cell (row i, col j) at world
+// (j*dx + ox, zBot + (h - zBot)*zExag, (nrow - 1 - i)*dy + oy). Anything
+// drawn ON the field has to land on that same triangulated surface, or at
+// zExaggeration = 10 it visibly floats above or sinks into it. This samples
+// the live head field in the mesh's own planar frame -- row i ->
+// y = minY + i*dy, the convention the backend's _surface_head uses -- and
+// interpolates across the mesh's OWN triangle split, not a bilinear fit:
+// the cell is cut from (row+1,col) to (row,col+1), so bilinear straddles
+// that diagonal and lifts the marker off the rendered triangles.
+function _gridHead(i, j, fallback) {
+  if (!sHeads || i < 0 || j < 0 || i >= sNROW || j >= sNCol) return fallback;
+  const row = sHeads[i];
+  if (!row) return fallback;
+  const v = row[j];
+  return isNum(v) ? v : fallback;
+}
+
+// Head value of the rendered surface at planar coordinates (px, py).
+function surfaceHeadAt(px, py, fallback) {
+  if (!sHeads || !isNum(px) || !isNum(py)) return null;
+  const fc = (px - sMinX) / sDX;
+  const fr = (py - sMinY) / sDY;
+  if (!isNum(fc) || !isNum(fr)) return null;
+  const i = Math.min(Math.max(Math.floor(fr), 0), sNROW - 2);
+  const j = Math.min(Math.max(Math.floor(fc), 0), sNCol - 2);
+  const u = Math.min(Math.max(fc - j, 0), 1);   // fraction toward col j+1
+  const v = Math.min(Math.max(fr - i, 0), 1);   // fraction toward row i+1
+  const A = _gridHead(i, j, fallback);         // (u=0, v=0)
+  const B = _gridHead(i + 1, j, fallback);     // (u=0, v=1)
+  const C = _gridHead(i, j + 1, fallback);     // (u=1, v=0)
+  const D = _gridHead(i + 1, j + 1, fallback); // (u=1, v=1)
+  if (![A, B, C, D].every(isNum)) return null;
+  if (u + v <= 1) return (1 - u - v) * A + u * C + v * B;  // triangle A,B,C
+  // Far triangle C,B,D with corners C=(u=1,v=0), B=(0,1), D=(1,1).
+  // Weights must sum to 1: wC + wD = u, wB + wD = v, so
+  // wD = u + v - 1, wB = 1 - u, wC = 1 - v. The previous
+  // ``u*D + (1-u)*B + (1-v)*C`` summed to 2 - v, which over-weighted D and
+  // floated the disc and the casing above the mesh (and doubled the head
+  // where v approached 0).
+  return (u + v - 1) * D + (1 - u) * B + (1 - v) * C;      // triangle C,B,D
+}
+
+// World height of the rendered surface at planar coordinates (px, py).
+function drapeYAt(px, py, zBot, zExag, fallback) {
+  const h = surfaceHeadAt(px, py, fallback);
+  return isNum(h) ? headY(h, zBot, zExag) : null;
+}
+
+// ─── Shared on-surface lift (ONE owner for every overlay) ───
+// The contour lines, the well casing contact point, the protection-zone disc
+// and the particle drape reference all sit on the draped head surface
+// y = zBot + (h - zBot) * zExag plus one and the same upward lift, so they
+// hover on the field identically at any zExaggeration. Each of them used to
+// carry its own offset (a contour-only lift, a smaller zone-only lift, none
+// at all for the casing contact), which is exactly what produced the visible
+// vertical offset between the head surface and the well/zone. The lift is
+// floored by half a screen pixel so a zoomed-out overlay stays readable, and
+// capped to a fraction of one cell so a distant camera can never lift an
+// overlay off the mesh it rests on.
+function surfaceLift() {
+  return Math.min(Math.max(cellSize * 0.06, worldPerPixel() * 0.5),
+                  cellSize * 0.25);
+}
+
+// Distinct hues so overlapping particle trails stay separable
+// Every path uses the 2D render's trajectory red; depth along the path is encoded as
+// lightness, not hue, so the 3D trail matches render.py instead of showing magenta.
+const TRAIL_HUES = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
+function isNum(v) {
+  return typeof v === 'number' && isFinite(v);
+}
+
+
+let cachedColormap = null;
+let legendGradient = null; // D7: cache legend gradient string
+
+function ensureSurface(nrow, ncol) {
+  if (surfaceMesh && surfaceGeo._nrow === nrow && surfaceGeo._ncol === ncol) return;
+  if (surfaceMesh) { scene.remove(surfaceMesh); surfaceGeo.dispose(); surfaceMesh.material.dispose(); surfaceMesh = null; }
+
+  surfaceGeo = new THREE.BufferGeometry();
+  surfaceGeo._nrow = nrow;
+  surfaceGeo._ncol = ncol;
+  const n = nrow * ncol;
+  surfaceGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  surfaceGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+
+  // Build index once
+  const indices = [];
+  for (let i = 0; i < nrow - 1; i++) {
+    for (let j = 0; j < ncol - 1; j++) {
+      const a = i * ncol + j;
+      indices.push(a, a + ncol, a + 1, a + 1, a + ncol, a + ncol + 1);
+    }
+  }
+  surfaceGeo.setIndex(indices);
+
+  const mat = new THREE.MeshPhongMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
+    transparent: true, opacity: 0.88,
+    shininess: 30, specular: new THREE.Color(0x222244)
+  });
+  surfaceMesh = new THREE.Mesh(surfaceGeo, mat);
+  scene.add(surfaceMesh);
+}
+
+function buildLegendGradient(cm) {
+  // D7: build once and cache
+  const stops = cm.map(c => `rgb(${c.map(v => Math.round(v*255)).join(',')})`);
+  legendGradient = `linear-gradient(to top, ${stops.join(',')})`;
+  byId('legend').style.background = legendGradient;
+}
+
+// ─── Contour upload (EDIT 2) ───
+// Levels come from the backend (linspace(min(head), max(head), 30), same as the
+// 2D render). Each level is drawn as its own thin, semi-transparent fat line
+// in that per-level viridis colour, lifted a fraction of a cell above the mesh so
+// it reads as a contour instead of z-fighting with the surface.
+function updateContours(data, zBot, zExag, headMin) {
+  const ct = data.contours;
+  if (!ct || !ct.segments) {
+    for (const line of contourLines) {
+      if (line.visible) { line.visible = false; line.userData.n = 0; }
+    }
+    return;
+  }
+  const colors = ct.colors || [];
+  const levels = ct.levels || [];
+  const alpha = isNum(ct.alpha) ? ct.alpha : 1.0;
+  // Task C: a contour point sits at y = zBot + (level - zBot) * zExag -- the
+  // mesh's own vertical transform -- plus a tiny upward offset so the line
+  // drapes on the surface instead of being buried in it. The offset is
+  // floored by half a screen pixel so a zoomed-out line stays readable, and
+  // capped to a fraction of one cell so a distant camera can never lift it off
+  // the surface it traces (an unbounded pixel term floated the contours away
+  // from the mesh at zExaggeration = 10).
+  const lift = surfaceLift();
+  for (let k = 0; k < contourLines.length; k++) {
+    const line = contourLines[k];
+    const flat = ct.segments[k] || [];
+    const nseg = (flat.length / 4) | 0;
+    if (k >= levels.length || nseg === 0) {
+      if (line.visible) { line.visible = false; line.userData.n = 0; }
+      continue;
+    }
+    const y = headY(levels[k], zBot, zExag) + lift;
+    // Perf: 30 Float32Array allocations per frame plus setPositions() -- which
+    // allocates a fresh InstancedInterleavedBuffer and recomputes the bounding
+    // box and sphere for every level -- were the largest allocation site in
+    // the frame. The buffer is bound once and then updated in place; the
+    // geometry draws exactly the used prefix via instanceCount.
+    let buf = line.userData.buf;
+    if (!buf) {
+      buf = bindContourBuffer(line, Math.max(nseg, CONTOUR_SEG_CAP));
+    } else if (buf.length < nseg * 6) {
+      buf = bindContourBuffer(line, nseg * 2);
+    }
+    for (let s = 0; s < nseg; s++) {
+      const o = s * 4;
+      buf[s * 6] = worldXOf(flat[o]);
+      buf[s * 6 + 1] = y;
+      buf[s * 6 + 2] = worldZOf(flat[o + 1]);
+      buf[s * 6 + 3] = worldXOf(flat[o + 2]);
+      buf[s * 6 + 4] = y;
+      buf[s * 6 + 5] = worldZOf(flat[o + 3]);
+    }
+    if (line.geometry.attributes.instanceStart) {
+      line.geometry.instanceCount = nseg;
+      line.geometry.attributes.instanceStart.data.needsUpdate = true;
+    } else {
+      line.geometry.setPositions(buf.subarray(0, nseg * 6));
+    }
+    line.userData.n = nseg;
+    // Perf: the colour ramp is constant across frames but THREE.Color.set()
+    // re-parsed the hex string on every call.
+    const hex = colors[k % colors.length] || '#ffffff';
+    if (line.userData.hex !== hex) {
+      line.userData.hex = hex;
+      line.material.color.set(hex);
+    }
+    if (!line.material.transparent) {
+      line.material.transparent = true;
+      line.material.opacity = alpha;
+    }
+    // render.py draws contours with zorder=4 above the head array (zorder=2),
+    // i.e. always on top. Match that overlay behaviour so the lines stay solid
+    // instead of z-fighting with the surface they trace.
+    line.material.depthWrite = false;
+    line.material.depthTest = false;
+    line.visible = true;
+  }
+}
+
+function updateSurface(data) {
+  const { nrow, ncol, extentX, extentY, zTop, zBot, zExaggeration, heads, headMin, headMax, minX, minY } = data;
+  ensureSurface(nrow, ncol);
+
+  const zExag = zExaggeration || 1.0;
+  const hRange = Math.max(headMax - headMin, 1e-6);
+  const dx = extentX / ncol, dy = extentY / nrow;
+  // World units covered by one screen pixel: every marker on the surface is
+  // floored by this so none of them can collapse below a visible size.
+  const wxpp = worldPerPixel();
+  // D11: centre the grid on the world origin. Drawing from (minX, minY) into
+  // the +x/+z quadrant while the orbit target sat at the origin is what
+  // pushed the domain and all its markers out of frame.
+  ox = (minX || 0) - extentX / 2;
+  oy = (minY || 0) - extentY / 2;
+  cellSize = data.cellSize || (dx + dy) / 2;
+  sMinX = minX || 0; sMinY = minY || 0; sDX = dx; sDY = dy; sNROW = nrow;
+  // Frame the on-surface draping helpers need: the live head field and the
+  // vertical transform the mesh applies to it (TASK 1).
+  sNCol = ncol; sHeads = heads; sZBot = zBot; sZExag = zExag;
+  if (!fitted) fitToDomain(extentX, extentY, headMin, headMax, zBot, zExag);
+  const posAttr = surfaceGeo.attributes.position;
+  const colAttr = surfaceGeo.attributes.color;
+
+  const cm = cachedColormap || [[0,0,0],[1,1,1]];
+  for (let i = 0; i < nrow; i++) {
+    for (let j = 0; j < ncol; j++) {
+      const idx = i * ncol + j;
+      const h = heads[i][j];
+      // P3: skip masked cells (null/NaN → push below surface)
+      if (h === null || h === undefined || isNaN(h)) {
+        posAttr.setXYZ(idx, j * dx + ox, zBot - 100, (nrow - 1 - i) * dy + oy);
+        colAttr.setXYZ(idx, 0, 0, 0);
+        continue;
+      }
+      const t = Math.min(Math.max((h - headMin) / hRange, 0), 1);
+      const ci = Math.min(Math.floor(t * (cm.length - 1)), cm.length - 1);
+      posAttr.setXYZ(idx, j * dx + ox, zBot + (h - zBot) * zExag, (nrow - 1 - i) * dy + oy);
+      colAttr.setXYZ(idx, cm[ci][0], cm[ci][1], cm[ci][2]);
+    }
+  }
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  surfaceGeo.computeVertexNormals();
+  updateContours(data, zBot, zExag, headMin);
+
+  // ─── Particle trails: instanced bead chains ───
+  // WebGL ignores LineBasicMaterial.linewidth, so the old 1px Line vanished
+  // at any zoom. Every particle history is now a chain of real spheres whose
+  // radius follows the cell size and is floored by one screen pixel.
+  const rawPaths = (data.paths && data.paths.length) ? data.paths
+    : ((data.trajectory && data.trajectory.length) ? [data.trajectory] : []);
+  const beadR = Math.max(cellSize * 0.3, wxpp * 1.5);
+  const tipR = beadR * 2.25;
+  _q.set(0, 0, 0, 1);
+
+  // Zone circle lookup keyed by well position, so a well marker never
+  // outgrows its own protection zone.
+  const circles = (data.protectionZone && data.protectionZone.circles) || [];
+  const zoneByXY = {};
+  for (const c of circles) {
+    if (c && isNum(c.cx) && isNum(c.cy)) zoneByXY[c.cx + ',' + c.cy] = c;
+  }
+
+  let drawn = 0;
+  for (let p = 0; p < rawPaths.length; p++) {
+    const path = rawPaths[p];
+    const hue = TRAIL_HUES[p % TRAIL_HUES.length];
+
+    // Larger emissive marker at this path's current point
+    const marker = tipMarkers[p];
+    if (marker) {
+      const last = (path && path.length) ? path[path.length - 1] : null;
+      if (last && last.length >= 2) {
+        const lh = isNum(last[2]) ? last[2] : headMin;
+        marker.position.set(worldXOf(last[0]), headY(lh, zBot, zExag) + tipR, worldZOf(last[1]));
+        marker.scale.set(tipR, tipR, tipR);
+        marker.material.color.setHSL(hue, 0.9, 0.62);
+        marker.visible = true;
+      } else {
+        marker.visible = false;
+      }
+    }
+
+    if (!path || !path.length) continue;
+    // Continuous red line through every stop; rebuilt only when the count changes.
+    const line = trajLines[p];
+    if (line) {
+      const pts = path.filter((pt) => pt && pt.length >= 2);
+      if (pts.length !== line.userData.n) {
+        const buf = new Float32Array(pts.length * 3);
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
+          const h = isNum(pt[2]) ? pt[2] : headMin;
+          buf[i * 3] = worldXOf(pt[0]);
+          // EDIT 1: the polyline runs along the surface itself (same y transform
+          // the mesh uses), so it hugs the head field with no gap at any zExag.
+          buf[i * 3 + 1] = headY(h, zBot, zExag);
+          buf[i * 3 + 2] = worldZOf(pt[1]);
+        }
+        line.geometry.setPositions(buf);
+        line.userData.n = pts.length;
+      }
+      line.visible = pts.length >= 2;
+    }
+    for (let i = 0; i < path.length; i++) {
+      if (drawn >= MAX_BEADS) break;
+      const pt = path[i];
+      if (!pt || pt.length < 2) continue;
+      const h = isNum(pt[2]) ? pt[2] : headMin;
+      // EDIT 1: centre the bead exactly one radius above the surface so its
+      // bottom touches the mesh — no air gap and no burial at any zExag.
+      _pos.set(worldXOf(pt[0]), headY(h, zBot, zExag) + beadR, worldZOf(pt[1]));
+      _scl.set(beadR, beadR, beadR);
+      _m4.compose(_pos, _q, _scl);
+      beads.setMatrixAt(drawn, _m4);
+      const t = path.length > 1 ? i / (path.length - 1) : 1;
+      _col.setHSL(hue, 0.85, 0.3 + 0.35 * t);
+      beads.setColorAt(drawn, _col);
+      drawn++;
+    }
+  }
+  for (let p = rawPaths.length; p < MAX_PATHS; p++) {
+    if (tipMarkers[p]) tipMarkers[p].visible = false;
+    if (trajLines[p]) { trajLines[p].visible = false; trajLines[p].userData.n = 0; }
+  }
+  beads.count = drawn;
+  beads.visible = drawn > 0;
+  if (drawn > 0) {
+    beads.instanceMatrix.needsUpdate = true;
+    if (beads.instanceColor) beads.instanceColor.needsUpdate = true;
+  }
+
+  // ─── Wells: unit cylinders scaled per frame ───
+  const wells = data.wells || [];
+  for (let i = 0; i < MAX_WELLS; i++) {
+    const m = wellMeshes[i];
+    if (i >= wells.length) { if (m.visible) m.visible = false; continue; }
+    const w = wells[i];
+    const h = isNum(w.h) ? w.h : headMin;
+    const zone = zoneByXY[w.x + ',' + w.y];
+    const cap = (zone && isNum(zone.r)) ? Math.max(zone.r * 0.5, wxpp) : Infinity;
+    const r = Math.min(Math.max(cellSize * 0.45, wxpp * 1.5), cap);
+    const height = Math.max(cellSize * 4.0, wxpp * 8.0);
+    // TASK 1 / shared lift: the casing's contact point is the rendered
+    // surface height at the well's planar location -- the same triangulated
+    // drape the zone disc and the contour lines use -- plus the ONE shared
+    // lift, so the casing hovers on the head field exactly like the particle
+    // instead of sitting at its own height. The backend publishes
+    // surfaceY/lift/contactY as a cross-check; the mesh sampler wins so both
+    // agree pixel for pixel.
+    const draped = drapeYAt(w.x, w.y, zBot, zExag, h);
+    const baseY = isNum(draped) ? draped
+      : (isNum(w.surfaceY) ? w.surfaceY : headY(h, zBot, zExag));
+    // Keep the top at the previous maximum extent (contact + height) but
+    // push the bottom below the local surface head, so the casing pierces
+    // the field instead of merely resting on it.
+    const surfaceY = baseY + surfaceLift();
+    const pierce = Math.max(height, cellSize * 2.0);
+    const total = height + pierce;
+    m.position.set(worldXOf(w.x), surfaceY + (height - pierce) / 2, worldZOf(w.y));
+    m.scale.set(r, total, r);
+    // 2D render.py convention: Q>0 injection (blue), Q<0 pumping (red), Q=0 gray
+    const wColor = w.q > 0 ? 0x4488ff : (w.q < 0 ? 0xff4444 : 0x888888);
+    m.material.color.setHex(wColor);
+    m.material.emissive.setHex(wColor);
+    m.visible = true;
+  }
+
+  // Legend (D7: only set if not yet cached)
+  if (cachedColormap && !legendGradient) buildLegendGradient(cachedColormap);
+
+  // ─── Protection zone: boundary RING draped onto the head field ───
+  // Only the boundary is drawn. The ribbon's outer edge sits exactly on the
+  // zone radius (env.wellRadius) and its inner edge one band inside it, so the
+  // interior is left open instead of filled by a disc.
+  // Every ribbon vertex is placed in world space and lifted onto the rendered
+  // surface through the SAME shared on-surface drape the well casing uses --
+  // the triangle-exact head sample plus the one shared lift -- so the ring
+  // traces the cone depression with no air gap and no burial (TASK 1).
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const ring = ringMeshes[i];
+    if (i >= circles.length) { if (ring.visible) ring.visible = false; continue; }
+    const c = circles[i];
+    const radius = Math.max(isNum(c.r) ? c.r : cellSize * 3, wxpp * 2);
+    const fallback = isNum(c.h) ? c.h : headMax;
+    // Shared lift: the ring rests on the draped field at the SAME offset the
+    // well casing contact point and the contour lines use, so every on-surface
+    // overlay sits on the head field identically -- no gap, no burial.
+    const lift = surfaceLift();
+    const band = zoneBandWidth(radius, cellSize, wxpp);
+    fillZoneRing(ring.geometry, c.cx, c.cy, zoneRingRadii(radius, band),
+                 zBot, zExag, lift, fallback);
+    // Perf: the ribbon is frustumCulled = false and nothing raycasts the scene,
+    // so no bounding sphere is recomputed for these per-frame world positions.
+    ring.material.color.set(c.q > 0 ? 0x4488ff : (c.q < 0 ? 0xff4444 : 0x888888));
+    ring.visible = true;
+  }
+  setText('legend-max', headMax.toFixed(1));
+  setText('legend-min', headMin.toFixed(1));
+  setHTML('info', `Step: ${data.step}/${data.totalSteps}<br>Grid: ${nrow}x${ncol} | Extent: ${extentX}x${extentY}<br>Head: ${headMin.toFixed(1)}\u2013${headMax.toFixed(1)} m<br>Reward: ${data.reward !== undefined ? data.reward.toFixed(3) : 'N/A'} | Cum: ${data.cumReward !== undefined ? data.cumReward.toFixed(2) : 'N/A'}`, '');
+}
+
+// ─── Data fetching ───
+let playing = false;
+let pollInterval = 100;
+let statePollTimer = null; // D6: conditional polling
+
+async function fetchFrame() {
+  if (frameInFlight) return;
+  frameInFlight = true;
+  try {
+    const res = await fetch('/api/data');
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+
+    // Error surfacing (D4)
+    if (data.heads === null || data.error) {
+      byId('error-banner').style.display = 'block';
+      byId('error-msg').textContent = data.error || 'Environment returned no data';
+      return;
+    }
+    byId('error-banner').style.display = 'none';
+
+    // Fetch colormap once if not cached
+    if (!cachedColormap) {
+      try {
+        const cmRes = await fetch('/api/colormap');
+        if (cmRes.ok) {
+          const cmData = await cmRes.json();
+          cachedColormap = cmData.colormap;
+          buildLegendGradient(cachedColormap); // D7: build gradient once
+        }
+      } catch(e) {}
+    }
+    if (!cachedColormap && data.colormap) {
+      cachedColormap = data.colormap;
+      buildLegendGradient(cachedColormap);
+    }
+
+    updateSurface(data);
+    syncSolverUI(data);
+    setText('status', '');
+  } catch (e) {
+    setText('status', '⚠ ' + e.message);
+  } finally {
+    frameInFlight = false;
+  }
+}
+
+async function sendCmd(path, body) {
+  try { await fetch(path, { method: 'POST', headers: {'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : '{}' }); } catch(e) {}
+}
+
+// D6: Conditional state polling — only while playing
+function startStatePoll() {
+  if (statePollTimer) return;
+  statePollTimer = setInterval(pollState, 500);
+}
+function stopStatePoll() {
+  if (statePollTimer) { clearInterval(statePollTimer); statePollTimer = null; }
+}
+async function pollState() {
+  try {
+    const res = await fetch('/api/state');
+    const st = await res.json();
+    if (st.playing !== playing) { setPlaying(st.playing); syncPoll(); }
+    if (st.speed) {
+      const s = parseFloat(st.speed);
+      if (s > 0 && s <= 4) {
+        byId('speed-slider').value = s;
+        byId('speed-val').textContent = s + 'x';
+        pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
+      }
+    }
+  } catch(e) {}
+}
+function syncPoll() {
+  playing ? startStatePoll() : stopStatePoll();
+}
+
+function setPlaying(v) {
+  playing = v;
+  byId('btn-play').classList.toggle('active', v);
+  byId('btn-pause').classList.toggle('active', !v);
+}
+
+// ─── Controls ───
+byId('btn-play').onclick = () => { sendCmd('/api/play'); setPlaying(true); syncPoll(); };
+byId('btn-pause').onclick = () => { sendCmd('/api/pause'); setPlaying(false); syncPoll(); };
+byId('btn-step').onclick = () => { sendCmd('/api/step'); fetchFrame(); };
+const slider = byId('speed-slider');
+slider.oninput = () => {
+  const s = parseFloat(slider.value);
+  byId('speed-val').textContent = s + 'x';
+  sendCmd('/api/speed', { speed: s });
+  pollInterval = Math.max(50, Math.round(1000 / (30 * s)));
+};
+
+// ─── Solver toggle in the bottom controls panel (TASK 2) ───
+// A live MODFLOW/MODPATH field cannot be hot-swapped, so the backend rebuilds
+// the whole environment on a switch. Button state is therefore driven from the
+// payload's own ``solver`` field instead of being assumed locally. The buttons
+// sit in #controls next to Play/Pause/Step and carry no description text.
+let solverPending = false;
+let solverBtns = null;
+
+function syncSolverUI(data) {
+  const modes = data.solverModes || ['modflow', 'surrogate'];
+  const active = data.solver || 'modflow';
+  const switchable = data.solverSwitchable !== false;
+  // Perf: resolve the buttons once instead of four getElementById lookups
+  // every frame.
+  if (!solverBtns) {
+    solverBtns = {};
+    for (const mode of modes) {
+      solverBtns[mode] = byId('btn-solver-' + mode);
+    }
+  }
+  for (const mode of modes) {
+    const btn = solverBtns[mode];
+    if (!btn) continue;
+    btn.classList.toggle('active', mode === active);
+    btn.disabled = solverPending || !switchable;
+  }
+}
+
+async function setSolver(mode) {
+  if (solverPending) return;
+  solverPending = true;
+  byId('status').textContent = '\u26A0 switching solver...';
+  try {
+    const res = await fetch('/api/solver', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: mode })
+    });
+    const out = await res.json();
+    if (!res.ok || !out.ok) {
+      byId('status').textContent =
+        '\u26A0 solver switch failed'
+        + (out && out.error ? ': ' + out.error : ' (HTTP ' + res.status + ')');
+    }
+    // The environment was rebuilt, so the frame and step state are new.
+    await fetchFrame();
+    syncPoll();
+  } catch (e) {
+    byId('status').textContent = '\u26A0 ' + e.message;
+  } finally {
+    solverPending = false;
+  }
+}
+
+byId('btn-solver-surrogate').onclick =
+  () => setSolver('surrogate');
+byId('btn-solver-modflow').onclick =
+  () => setSolver('modflow');
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); playing ? (sendCmd('/api/pause'), setPlaying(false), syncPoll()) : (sendCmd('/api/play'), setPlaying(true), syncPoll()); }
+  else if (e.key === '.') { sendCmd('/api/step'); fetchFrame(); }
+});
+
+// ─── Animation loop ───
+// Perf: the render loop re-issues /api/data every pollInterval ms. With a
+// slower server a request could still be open when the next one fired, so
+// responses piled up in a queue behind the animation loop. At most one is now
+// allowed in flight.
+let frameInFlight = false;
+let lastFetch = 0;
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  const now = performance.now();
+  if (playing && now - lastFetch > pollInterval) {
+    lastFetch = now;
+    fetchFrame();
+  }
+  renderer.render(scene, camera);
+}
+
+// Initial fetch
+fetchFrame();
+animate();
+
+// Resize
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  updateTrajLineResolution();
+});
+</script>
+</body>
+</html>

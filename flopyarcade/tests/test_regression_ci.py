@@ -18,6 +18,7 @@ import os
 import pathlib
 import numpy as np
 import pytest
+from flopyarcade.tests._wskeys import unique_modelname
 
 # These tests run REAL MODFLOW simulations — they belong in the slow pass
 pytestmark = pytest.mark.slow
@@ -52,7 +53,7 @@ def _run_env(envtype, n_steps=5):
     entry = GOLDEN[envtype]
     env = FloPyEnv(
         ENVTYPE=envtype,
-        MODELNAME=f"ci_reg_{envtype}",
+        MODELNAME=unique_modelname(f"ci_reg_{envtype}"),
         flagSavePlot=False,
         flagManualControl=False,
         flagRender=False,
@@ -146,7 +147,7 @@ class TestGoldenRegressionCI:
         entry = GOLDEN[envtype]
         env = FloPyEnv(
             ENVTYPE=envtype,
-            MODELNAME=f"ci_sp_{envtype}",
+            MODELNAME=unique_modelname(f"ci_sp_{envtype}"),
             flagSavePlot=False,
             flagManualControl=False,
             flagRender=False,

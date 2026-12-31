@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.14] - 2026-12-31 - viewer-entry-point-and-parallel-slow-tier
+
+### Fixed
+- **`flopyarcade-view3d` was a dangling console script.** `pyproject.toml` declared
+  `flopyarcade-view3d = 'flopyarcade.webgl_viewer:main'`, but `webgl_viewer.py` was not
+  present, so every installed copy that ran the command failed with
+  `ModuleNotFoundError`. This ships the module and its HTML asset, and adds
+  `tests/test_entry_points.py` so an entry-point declaration cannot again outlive its
+  target.
+
+### Changed
+- Slow-tier test workspaces are keyed per pytest worker (`tests/_wskeys.py`). Names are
+  collision-free and truncation-safe inside the 15-character budget the model directory
+  name is sliced to, which is a prerequisite for running that tier in parallel.
+- The `post_merge` slow-tier job runs under `pytest-xdist -n 4`. **Measured gain is small:**
+  1925.28 s serial vs 1796.79 s parallel on a 16-vCPU box. `test_play.py` is a single test
+  that loops over environment types internally (~1472 s, about 77% of the tier) and cannot
+  be split across workers, so parallelism only removes scheduling slack around it.
+
+### Added
+- A mypy baseline ratchet: `.mypy_baseline` plus `tools/mypy_ratchet.py`, enforced in
+  the required `fast` job against a pinned checker (`mypy==2.4.1`) and with the baseline
+  uploaded as an artifact. A checker that is not pinned can move the count on its own and
+  defeat the ratchet. Baseline is 132 errors; newly introduced typing violations fail the
+  gate instead of accumulating. 11 tests cover unchanged, regressed, updated and
+  invalid baselines.
+
 ## [0.8.13] - 2026-12-31 - readme-rendering-surfaces
 
 ### Fixed
