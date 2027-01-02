@@ -23,14 +23,26 @@ Verified contracts
 Known gap -- kept visible, not deleted
 --------------------------------------
 Per-step *reward* parity against the MODFLOW/MODPATH reference is not met.
-Two mechanisms cause it, both measured (see PARITY_NOTES.md):
 
-* the reference path advects the particle along MODPATH pathlines and
-  records several points per period, while the in-process solvers take a
-  single Euler step from the cell-centred head gradient;
-* the WEL source is added straight to a head-scale right-hand side in the
-  in-process solvers, whereas MODFLOW scales it by cell volume, so the
-  drawdown cone around the well differs by O(30) head units.
+Measured on main (92c41f9, GRID=25, SEED=42, N_STEPS=50): all three backends
+terminate at the same 47 steps, so termination is not the gap. `direct` and
+`numba` agree with each other to rel_diff 2.0e-5, while each sits at
+rel_diff 7.3e-2 against the MODFLOW/MODPATH reference -- about 725x
+REWARD_TOL. The residual is per-step particle-position drift compounding
+through the episode (by step 6 the surrogate particle is already ~1.3e-3
+cells off the reference), not a convention error: the head field matches.
+
+Two earlier claims in this docstring were refuted by measurement and are
+recorded as fixed here rather than deleted silently. Trajectory *record
+shape* is not the cause: the surrogates store 2 vertices per step, the
+reference 4 ([start, start, end, end]), but the duplicates contribute
+exactly zero to calculatePathLength -- polyline length equals chord length
+on both -- so both paths compute the same length. And the WEL right-hand-
+side scaling is already handled: direct_solver.py divides the source rate
+by the cell area before it enters the head-scale RHS.
+
+Widening REWARD_TOL to absorb 7.3e-2 would hide a real defect, so it stays
+put and the two reference-parity tests below remain marked.
 
 The reward-parity assertions below are therefore `xfail(strict=False)`:
 the gap stays in every test report instead of being quietly removed, and
@@ -260,7 +272,11 @@ class TestSolverParity:
         )
 
     @requires_modflow
-    @known_reward_parity_gap
+    # Deliberately NOT marked `known_reward_parity_gap`: measured over 47
+    # steps (GRID=25, SEED=42) rel_diff = 2.0e-5 against this test's own 1e-3
+    # threshold -- a 50x margin -- and CI on main (92c41f9) reports XPASS for
+    # it. A marker that never fails is dishonest bookkeeping in the same way a
+    # vacuous skip is, so it is removed and the test now has to keep passing.
     def test_direct_and_numba_reward_agree(self):
         """Direct and Numba solvers agree with each other on rewards."""
         rewards_direct = _run_episode('direct', N_STEPS)['rewards']
@@ -483,10 +499,12 @@ def _convergence_sweep():
 
 
 # --------------------------------------------------------------------------
-# Additive to TestSolverParity above, which keeps PR #162's contract VERBATIM:
-# its two reward-parity tests stay marked `known_reward_parity_gap` so the
-# unmet-parity gap remains visible in every test report. Nothing there was
-# removed or weakened by this class.
+# Additive to TestSolverParity above, which keeps PR #162's contract intact:
+# its two reference-parity tests stay marked `known_reward_parity_gap` so the
+# unmet gap remains visible in every test report. A third marker was removed
+# from that class because it was stale -- the test measures 2.0e-5 against
+# its own 1e-3 threshold and reported XPASS in CI on main. Nothing was
+# removed or weakened in order to make this class pass.
 #
 # What this class adds is the stronger, measured property: that reward error
 # CONVERGES monotonically under grid refinement, with per-resolution bounds
