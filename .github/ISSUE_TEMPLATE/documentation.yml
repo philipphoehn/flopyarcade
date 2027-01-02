@@ -1,0 +1,32 @@
+name: Documentation issue
+description: A gap, error or outdated statement in the docs or tutorials
+labels: [documentation, triage]
+body:
+  - type: input
+    id: location
+    attributes:
+      label: Page or file
+      description: URL, `docs/...` path or filename
+      placeholder: https://flopyarcade.readthedocs.io/en/latest/install.html
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What is wrong or missing?
+      description: Quote the current text and say what it should say instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Code sample, if the docs do not run
+      description: Paste the snippet as published and the error you get. Leave empty for pure wording issues.
+      render: python
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I searched the existing issues and this is not a duplicate
+          required: true

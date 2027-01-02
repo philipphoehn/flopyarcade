@@ -1,0 +1,13 @@
+# Route issues so that security reports never land in a public thread.
+# SECURITY.md is the authoritative policy; this file only enforces the routing.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability (private)
+    url: https://github.com/philipphoehn/flopyarcade/security/advisories/new
+    about: "Do not open a public issue for a suspected vulnerability. Use a private security advisory instead."
+  - name: Solver accuracy / MODFLOW parity question
+    url: https://github.com/philipphoehn/flopyarcade/blob/main/PARITY_NOTES.md
+    about: "Numerical accuracy questions belong next to PARITY_NOTES.md before being filed as a bug."
+# NOTE: GitHub Discussions is disabled on this repository (the API returns
+# "has_discussions": false), so there is deliberately no contact link to
+# /discussions. Add one only after the feature is actually enabled.

@@ -1,0 +1,55 @@
+name: Feature request
+description: Propose new functionality or an improvement
+labels: [enhancement, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for proposing an improvement.
+
+        FloPyArcade validates groundwater environments against MODFLOW. Any change
+        that could alter solver output, reward values, observation vectors or random
+        number sequences must be called out explicitly in the description, because
+        those results are pinned by golden-value regression tests.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What are you trying to do that is currently hard or impossible?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the API or behaviour you would like.
+      placeholder: |
+        env = FloPyEnv(ENVTYPE="1s-d", MODELNAME="demo", my_new_option=True)
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds you already tried, and other designs you considered.
+  - type: dropdown
+    id: scientific_impact
+    attributes:
+      label: Does this touch the scientific computation path?
+      description: Solvers, rewards, observations, rendering of trajectories, or RNG usage.
+      options:
+        - "No - tooling, docs, packaging or test infrastructure only"
+        - "Possibly - I am not sure"
+        - "Yes - and I have verified it does not change golden values"
+        - "Yes - and golden values would change"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I searched the existing issues and this is not a duplicate
+          required: true
+        - label: I read ROADMAP.md and this is not already planned
+          required: false
