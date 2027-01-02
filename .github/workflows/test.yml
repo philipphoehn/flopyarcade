@@ -386,3 +386,23 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file /tmp/body.md
             echo "opened a new issue"
           fi
+
+  coverage_freshness:
+    # Advisory. The README's branch-agnostic coverage badge has no branch
+    # segment to go stale, but it is still only as fresh as Codecov's last
+    # measurement -- and Codecov posts no commit statuses for this repo, so
+    # nothing else dates it. Not a required context: it must be able to
+    # report a true defect without blocking a merge.
+    name: Coverage badge freshness (advisory)
+    needs: [test]
+    if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Check the badge against Codecov's record
+        run: python tools/check_coverage_freshness.py --expect-sha "${{ github.sha }}"
