@@ -42,6 +42,31 @@ jobs:
         run: |
           pip install -e .[solvers]
 
+      # benchmark.yml never had the artifact steps, so the gitignored
+      # policymodels (and the MODFLOW binaries) were simply absent in CI.
+      - name: Cache artifacts
+        id: cache-artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            flopyarcade/simulators
+            flopyarcade/examples/policymodels
+          key: flopyarcade-artifacts-0.7.36
+          restore-keys: flopyarcade-artifacts-
+
+      - name: Fetch simulators (if not cached)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: |
+          python -m flopyarcade.fetch --simulators
+          chmod +x flopyarcade/simulators/linux/* 2>/dev/null || true
+
+      - name: Fetch policymodels (if not cached)
+        if: steps.cache-artifacts.outputs.cache-hit != 'true'
+        run: python -m flopyarcade.fetch --policymodels
+
+      - name: Verify artifacts
+        run: python -m flopyarcade.fetch --verify --simulators --policymodels
+
       - name: Run benchmark
         id: bench
         run: |
