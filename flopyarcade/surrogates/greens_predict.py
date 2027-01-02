@@ -32,31 +32,61 @@ from scipy.interpolate import RegularGridInterpolator
 _DATA_DIR = Path(__file__).parent / "data"
 
 
-_GITHUB_RAW = 'https://raw.githubusercontent.com/philipphoehn/flopyarcade/master/flopyarcade/surrogates/data'
+def _release_artifacts_url() -> str:
+    """Page that publishes the Green's-function tables as release assets."""
+    try:
+        from flopyarcade.fetch import BASE_URL
+        return BASE_URL.replace("/download", "")
+    except Exception:
+        return "https://github.com/philipphoehn/FloPyArcade/releases"
+
+
+def _missing_table_hint(candidate: Path) -> str:
+    """Actionable message for a table that is neither local nor obtainable."""
+    stem = candidate.name[len("greens_"):-len(".npz")]
+    parts = stem.split("_")
+    if len(parts) > 1 and parts[-1].split("x")[-1].isdigit():
+        parts = parts[:-1]
+    envtype = "-".join(parts)
+    return (
+        f"No Green's table at {candidate}.\n"
+        "The tables total about 280 MB and are gitignored, so they are not in\n"
+        "raw file URL can serve them. Obtain them from the published release\n"
+        "artifact, or build just this table locally:\n"
+        "    python -m flopyarcade.fetch --surrogates\n"
+        f"    python -m flopyarcade.surrogates.greens_build --envtype {envtype}\n"
+        f"Release artifacts: {_release_artifacts_url()}"
+    )
 
 
 def _download_table(candidate: Path) -> Path:
-    """Download a .npz table from GitHub if not present locally."""
-    import urllib.request
-    import urllib.error
-    url = f"{_GITHUB_RAW}/{candidate.name}"
-    candidate.parent.mkdir(parents=True, exist_ok=True)
-    tmp = candidate.with_suffix('.npz.part')
+    """Obtain a .npz table on demand through the published artifact channel.
+
+    The tables are gitignored (``.gitignore`` prunes
+    ``flopyarcade/surrogates/data/``), so they were never committed and no
+    raw file URL can serve them: the previous
+    ``raw.githubusercontent.com/.../master/flopyarcade/surrogates/data``
+    answered 404 for every ref, which made auto-download dead code that only
+    ever produced a misleading "download failed" error. ``flopyarcade.fetch``
+    is the channel that exists: it resolves the latest release, verifies the
+    asset against the digest GitHub publishes for it, and installs it into
+    this package's ``data/`` directory. It never raises, and
+    ``FLOPYARCADE_NO_AUTO_FETCH=1`` disables it.
+    """
     try:
-        print(f"[surrogates] Downloading {candidate.name} from GitHub...")
-        urllib.request.urlretrieve(url, tmp)
-        tmp.rename(candidate)
-        print(f"[surrogates] Saved to {candidate} ({candidate.stat().st_size / 1e6:.1f} MB)")
-    except (urllib.error.URLError, OSError) as e:
-        if tmp.exists():
-            tmp.unlink()
-        raise FileNotFoundError(
-            f"No local table and download failed: {e}\n"
-            f"URL was: {url}\n"
-            f"Build locally: python -m flopyarcade.surrogates.greens_build --envtype {candidate.name}\n"
-            f"Or place the file at: {candidate}"
-        ) from e
-    return candidate
+        from flopyarcade.fetch import ensure_artifact
+    except Exception as exc:
+        raise FileNotFoundError(_missing_table_hint(candidate)) from exc
+
+    if os.environ.get("FLOPYARCADE_NO_AUTO_FETCH"):
+        raise FileNotFoundError(_missing_table_hint(candidate))
+
+    print("[surrogates] Requesting the 'surrogates' release artifact...")
+    ensure_artifact("surrogates")
+
+    if candidate.exists():
+        return candidate
+    raise FileNotFoundError(_missing_table_hint(candidate))
 
 
 def _find_table(envtype: str, nrow: int, ncol: int) -> Path:
@@ -75,10 +105,13 @@ def _find_table(envtype: str, nrow: int, ncol: int) -> Path:
             continue
     raise FileNotFoundError(
         f"No Green's table found for envtype='{envtype}', grid={nrow}x{ncol}. "
-        f"Auto-download from GitHub also failed.\n"
-        f"Run `python -m flopyarcade.surrogates.greens_build --envtype {envtype} `"
-        f"--nrow {nrow} --ncol {ncol} to build it, or place the .npz file at "
-        f"{candidate}"
+        f"The gitignored tables could not be obtained from the release "
+        f"artifacts. Obtain them with:\n"
+        f"    python -m flopyarcade.fetch --surrogates\n"
+        f"or build just this table with:\n"
+        f"    python -m flopyarcade.surrogates.greens_build --envtype {envtype} "
+        f"--nrow {nrow} --ncol {ncol}\n"
+        f"or place the .npz file at {candidate}"
     )
 
 

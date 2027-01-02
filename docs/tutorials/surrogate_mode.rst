@@ -81,9 +81,12 @@ looks for ``greens_{envtype}_{nrow}x{ncol}.npz`` first, then
    * - Does my environment have one?
      - ``ls flopyarcade/surrogates/data/ | grep greens_<envtype>``
 
-Twenty ``.npz`` tables ship in the package data directory. The environment types
-without one are ``0s-c``, ``5r-d``, ``5s-d``, ``5s-c-cost``, ``6r-d`` and
-``6s-d`` - building them locally is the reliable route:
+Twenty ``.npz`` tables live in the package data directory. They total about
+280 MB and are gitignored, so neither a fresh clone nor a wheel carries them;
+they ship as the ``surrogates`` GitHub release artifact and are fetched on
+demand. The environment types without one are ``0s-c``, ``5r-d``, ``5s-d``,
+``5s-c-cost``, ``6r-d`` and ``6s-d`` - building them locally is the reliable
+route:
 
 .. code-block:: bash
 
@@ -93,11 +96,15 @@ without one are ``0s-c``, ``5r-d``, ``5s-d``, ``5s-c-cost``, ``6r-d`` and
 ``--all`` builds every environment type except ``0s-c``. Each build runs MODFLOW
 once per well position, so it takes time on the first run.
 
-If no table matches the environment and grid, ``_find_table`` tries the GitHub
-download and then raises ``FileNotFoundError`` naming the environment, the grid,
-the URL it tried, and the ``greens_build`` command to run. ``_download_table``
-raises the same exception type when the fetch itself fails, so a missing table
-always ends in a ``FileNotFoundError`` that tells you to build it locally.
+If no table matches the environment and grid, ``_find_table`` asks the
+``surrogates`` release artifact for it through ``flopyarcade.fetch``, which
+resolves the latest release and verifies the download against the digest GitHub
+publishes for the asset. A table that is still absent then raises
+``FileNotFoundError`` naming the environment, the grid, the
+``python -m flopyarcade.fetch --surrogates`` command and the ``greens_build``
+command to run. The tables are never served as raw files, because git does not
+track them, so a missing table always ends in a ``FileNotFoundError`` that tells
+you how to obtain it.
 
 What actually happens per step
 ------------------------------
