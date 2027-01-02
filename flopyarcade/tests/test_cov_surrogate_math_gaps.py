@@ -1,8 +1,10 @@
 """T4 - behaviour tests for the surrogate-math cores (coverage task T4).
 
-Target
-------
-``flopyarcade/surrogates/surrogate_boost.py`` (the package twin). The existing
+Targets
+-------
+``flopyarcade/surrogates/surrogate_boost.py`` (the package twin),
+``flopyarcade/surrogate_boost.py`` (the top-level twin) and
+``flopyarcade/surrogate_bayes_opt.py``. The existing
 ``test_surrogate_boost.py`` imports the *top-level* ``flopyarcade.surrogate_boost``
 only, so the package twin was exercised by a bare import and 179 of its 202
 statements never ran.
@@ -28,6 +30,8 @@ import sys
 import numpy as np
 import pytest
 
+import flopyarcade.surrogate_bayes_opt as bo
+import flopyarcade.surrogate_boost as tb
 from flopyarcade.surrogates import surrogate_boost as sb
 
 
@@ -602,3 +606,212 @@ class TestSurrogateBoostTiming:
         assert timing["total_fast_s"] > 0.0
         assert timing["avg_real_ms"] > 0.0
         assert np.isfinite(timing["speedup"])
+
+
+
+# ===========================================================================
+# Part 2 - the top-level twin module: flopyarcade/surrogate_boost.py
+# ===========================================================================
+# This is a separate module, not an alias: it advances the particle with a
+# single Euler step instead of the package twin's RK4 integration, and it is
+# the module the public ``flopyarcade.surrogate_boost`` name resolves to. Only
+# the statements it still misses are exercised below, and every assertion is
+# still an independent reference or a stated invariant.
+
+
+class TestSurrogateBoostTwinGetters:
+    def test_unparseable_direct_conductivity_falls_through(self):
+        env = LinearHeadEnv()
+        env.K = "not-a-number"
+        assert tb._get_hydraulic_conductivity(env) == pytest.approx(10.0)
+
+    def test_lpf_without_known_attributes_defaults(self):
+        env = LinearHeadEnv()
+        del env.K
+        env.mf = type("_M", (), {"lpf": type("_L", (), {})()})()
+        assert tb._get_hydraulic_conductivity(env) == pytest.approx(10.0)
+
+    def test_lpf_mock_values_are_skipped(self):
+        from unittest.mock import MagicMock
+
+        env = LinearHeadEnv()
+        del env.K
+        env.mf = type("_M", (), {"lpf": type("_L", (), {"hk": MagicMock()})()})()
+        assert tb._get_hydraulic_conductivity(env) == pytest.approx(10.0)
+
+    def test_lpf_non_numeric_values_are_skipped(self):
+        env = LinearHeadEnv()
+        del env.K
+        env.mf = type("_M", (), {"lpf": type("_L", (), {"hk": object()})()})()
+        assert tb._get_hydraulic_conductivity(env) == pytest.approx(10.0)
+
+    def test_unparseable_porosity_is_ignored(self):
+        env = LinearHeadEnv()
+        env.nPor = "deep"
+        assert tb._get_porosity(env) == pytest.approx(0.2)
+
+    def test_grid_falls_back_to_delr_and_delc(self):
+        env = LinearHeadEnv()
+        del env.dRow
+        del env.dCol
+        env.delr = 5.0
+        env.delc = 6.0
+        assert tb._get_grid(env)[:2] == (5.0, 6.0)
+
+    def test_grid_defaults_missing_cell_size_to_one(self):
+        env = LinearHeadEnv()
+        del env.dRow
+        del env.dCol
+        assert tb._get_grid(env)[:2] == (1.0, 1.0)
+
+
+class TestSurrogateBoostTwinStep:
+    """Reference: with a linear head field the velocity is spatially constant,
+    so the twin's single Euler step is exact and displacement scales with dt.
+    """
+
+    def test_euler_displacement_matches_the_closed_form(self):
+        env = LinearHeadEnv(K=4.0, n=0.25, gradient=0.1, start=(12.0, 6.0, 0.0))
+        vx = -(4.0 / 0.25) * 0.1
+        tb.analytical_darcy_step(env, dt=1.0)
+        assert env.particleCoords[0] == pytest.approx(12.0 + vx)
+        assert env.particleCoords[1] == pytest.approx(6.0)
+
+    def test_displacement_scales_linearly_in_time(self):
+        one = LinearHeadEnv(start=(12.0, 6.0, 0.0))
+        two = LinearHeadEnv(start=(12.0, 6.0, 0.0))
+        tb.analytical_darcy_step(one, dt=1.0)
+        tb.analytical_darcy_step(two, dt=2.0)
+        assert two.particleCoords[0] - 12.0 == pytest.approx(2.0 * (one.particleCoords[0] - 12.0))
+
+    def test_trajectory_container_is_created_when_missing(self):
+        env = LinearHeadEnv()
+        env.trajectories = None
+        tb.analytical_darcy_step(env, dt=1.0)
+        assert set(env.trajectories) == {"x", "y", "z"}
+        assert len(env.trajectories["x"]) == 1
+
+    def test_particle_is_clipped_to_the_domain(self):
+        env = LinearHeadEnv(start=(0.5, 6.0, 0.0))
+        for _ in range(500):
+            tb.analytical_darcy_step(env, dt=1.0)
+            assert 0.0 <= env.particleCoords[0] <= env.extentX
+
+
+class TestSurrogateBoostTwinOnnx:
+    def test_reset_normalizes_a_two_tuple(self):
+        out = tb.SurrogateBoost(LinearHeadEnv()).reset()
+        assert len(out) == 5
+        obs, reward, done, truncated, info = out
+        assert isinstance(obs, np.ndarray)
+        assert reward == 0.0
+        assert done is False
+        assert truncated is False
+        assert info == {"timestep": 1}
+
+    def test_predict_without_a_session_returns_the_current_heads(self):
+        env = LinearHeadEnv()
+        assert tb.SurrogateBoost(env)._predict_head_onnx() is env.heads
+
+    def test_identity_model_round_trips_the_head_field(self):
+        env = LinearHeadEnv(gradient=0.1, base=2.5)
+        boost = tb.SurrogateBoost(env)
+        session = IdentityOnnxSession()
+        boost._onnx_session = session
+        before = np.array(env.heads, copy=True)
+        assert np.allclose(boost._predict_head_onnx(), before, atol=1e-6)
+        assert session.feeds.dtype == np.float32
+        assert session.feeds.min() == pytest.approx(0.0, abs=1e-6)
+        assert session.feeds.max() == pytest.approx(1.0, abs=1e-6)
+
+    def test_three_dimensional_heads_are_collapsed(self):
+        env = LinearHeadEnv()
+        env.heads = env.heads[None, :, :]
+        boost = tb.SurrogateBoost(env)
+        boost._onnx_session = IdentityOnnxSession()
+        out = boost._predict_head_onnx()
+        assert out.shape == (env.nrow, env.ncol)
+        assert np.allclose(out, env.heads[0], atol=1e-6)
+
+    def test_fast_step_queries_a_loaded_model(self):
+        env = LinearHeadEnv(start=(12.0, 6.0, 0.0), gradient=0.1)
+        boost = tb.SurrogateBoost(env, fast_steps=9)
+        session = IdentityOnnxSession()
+        boost._onnx_session = session
+        boost.step("up")
+        assert session.feeds is not None, "a loaded model must be queried each fast step"
+        assert np.isfinite(boost._predict_head_onnx()).all()
+
+    def test_load_onnx_wires_up_the_runtime_session(self, monkeypatch):
+        class FakeOrt:
+            @staticmethod
+            def InferenceSession(path):
+                return IdentityOnnxSession()
+
+        monkeypatch.setitem(sys.modules, "onnxruntime", FakeOrt)
+        env = LinearHeadEnv()
+        boost = tb.SurrogateBoost(env, surrogate_model="model.onnx")
+        assert boost._onnx_session is not None
+        assert np.isfinite(boost._predict_head_onnx()).all()
+
+
+class TestSurrogateBoostTwinRealStep:
+    def test_real_step_wraps_a_non_dict_info(self):
+        env = NonDictInfoEnv(start=(12.0, 6.0, 0.0))
+        boost = tb.SurrogateBoost(env, fast_steps=1)
+        boost.step("up")
+        _, _, _, _, info = boost.step("up")
+        assert info == {"boost_mode": "real", "boost_step": 2}
+
+
+# ===========================================================================
+# Part 3 - flopyarcade/surrogate_bayes_opt.py
+# ===========================================================================
+# scikit-learn is not declared as a dependency anywhere in this project (it is
+# only excluded from the standalone builds and muted in mypy), so _HAS_SKLEARN
+# is False in every supported environment and the Gaussian-process branches are
+# unreachable here. The tests below cover what is genuinely reachable without
+# it and assert properties of the acquisition function, not recorded output.
+
+
+class TestExpectedImprovementInvariants:
+    def test_zero_uncertainty_collapses_to_the_improvement_gap(self):
+        # sigma -> 0: EI degenerates to the pure improvement term
+        assert bo.expected_improvement(mu=0.5, sigma=0.0, best_value=1.0, xi=0.01) == pytest.approx(0.49)
+        assert bo.expected_improvement(mu=2.0, sigma=1e-15, best_value=1.0, xi=0.0) == pytest.approx(0.0)
+
+    def test_is_never_negative(self):
+        for mu in (-1.0, 0.0, 0.5, 1.0, 3.0):
+            for sigma in (1e-9, 0.01, 1.0, 5.0):
+                assert bo.expected_improvement(mu, sigma, 0.0) >= 0.0
+
+    def test_decreases_monotonically_with_a_worse_prediction(self):
+        values = [bo.expected_improvement(mu, 0.5, 0.0) for mu in (-0.5, 0.0, 0.5, 2.0)]
+        assert values == sorted(values, reverse=True)
+
+    def test_uncertainty_bonus_grows_with_sigma_at_the_incumbent(self):
+        low = bo.expected_improvement(0.0, 0.01, 0.0)
+        high = bo.expected_improvement(0.0, 2.0, .0)
+        assert high > low
+
+    def test_exploration_weight_lowers_expected_improvement(self):
+        base = bo.expected_improvement(0.4, 0.5, 0.0, xi=0.0)
+        shifted = bo.expected_improvement(0.4, 0.5, 0.0, xi=1.0)
+        assert shifted <= base
+
+
+class TestSurrogateBayesOptimizerGaps:
+    def test_get_best_requires_at_least_one_observation(self):
+        opt = bo.SurrogateBayesOptimizer({"x": (0.0, 1.0)}, n_cheap_runs=2, seed=3)
+        with pytest.raises(ValueError, match="No observations"):
+            opt.get_best()
+
+    def test_report_covers_categorical_spaces_and_empty_history(self):
+        opt = bo.SurrogateBayesOptimizer(
+            {"algo": ["sgd", "adam"], "lr": (0.001, 0.1)}, n_cheap_runs=0, seed=1
+        )
+        assert opt.get_history() == []
+        report = bo.format_bayes_opt_report(opt)
+        assert "categorical" in report
+        assert "sgd" in report
+        assert "No observations recorded." in report
