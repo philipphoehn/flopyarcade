@@ -77,7 +77,7 @@ jobs:
         run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
       - name: Restore cached artifacts
         id: cache-artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             flopyarcade/simulators
@@ -134,7 +134,7 @@ jobs:
         run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov
       - name: Restore cached artifacts
         id: cache-artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             flopyarcade/simulators
@@ -173,7 +173,7 @@ jobs:
         run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout
       - name: Restore cached artifacts
         id: cache-artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             flopyarcade/simulators
@@ -316,7 +316,7 @@ jobs:
         run: python -m pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -e ".[solvers]" pytest-timeout pytest-cov pytest-xdist
       - name: Restore cached artifacts
         id: cache-artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             flopyarcade/simulators
