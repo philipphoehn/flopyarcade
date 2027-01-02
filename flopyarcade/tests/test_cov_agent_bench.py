@@ -364,14 +364,14 @@ class TestGetActionType:
             a.getActionType('bad-type')
 
 
-class TestGetWorkspace:
+class TestGetWorkspace_Original:
     def test_returns_str(self):
         a = make_agent()
         ws = a._get_workspace()
         assert isinstance(ws, str)
 
 
-class TestCreateFolder:
+class TestCreateFolder_Original:
     def test_creates_and_assigns(self, tmp_path):
         a = make_agent()
         p = str(tmp_path / 'sub')
@@ -386,7 +386,7 @@ class TestCreateFolder:
         assert os.path.isdir(p)
 
 
-class TestYieldChunks:
+class TestYieldChunks_Original:
     def test_basic(self):
         a = make_agent()
         assert list(a.yieldChunks([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]]
@@ -458,7 +458,7 @@ class TestMutateDecisions:
         assert result.shape == (3, 4)
 
 
-class TestGetqsGivenAgentModel:
+class TestGetqsGivenAgentModel_Original:
     def test_basic(self):
         a = make_agent()
         mock_model = MagicMock()
@@ -476,7 +476,7 @@ class TestMutateGenetic:
         assert result is mock_agent
 
 
-class TestActionNoveltyMetric:
+class TestActionNoveltyMetric_Original:
     def test_discrete(self):
         a = make_agent()
         r = a.actionNoveltyMetric(['a', 'b', 'c'], ['a', 'x', 'c'], 'discrete')
@@ -500,7 +500,7 @@ class TestActionNoveltyMetric:
         assert r == 0.0
 
 
-class TestCalculateNoveltyNeighborBounds:
+class TestCalculateNoveltyNeighborBounds_Original:
     def test_middle(self):
         # iAgent=2, NNOVELTYNEIGHBORS=4, nLower=2, nHigher=2
         # iAgent-nLower=0>=0, so rangeLower=0, rangeHigher=4
@@ -715,13 +715,13 @@ class TestPickleDump:
         # just prints error, no exception
 
 
-class TestSuppressTensorFlowWarnings:
+class TestSuppressTensorFlowWarnings_Original:
     def test_basic(self):
         a = make_agent()
         a.suppressTensorFlowWarnings()
 
 
-class TestSetupNoveltyPath:
+class TestSetupNoveltyPath_Original:
     def test_basic(self, tmp_path):
         a = make_agent(
             tempModelpth=str(tmp_path),
@@ -731,7 +731,7 @@ class TestSetupNoveltyPath:
         assert hasattr(a, 'tempNoveltypth')
 
 
-class TestCleanupOldModels:
+class TestCleanupOldModels_Original:
     def test_basic(self, tmp_path):
         a = make_agent(
             modelpth=str(tmp_path),
@@ -741,7 +741,7 @@ class TestCleanupOldModels:
         a._cleanup_old_models()
 
 
-class TestInitializeSeeds:
+class TestInitializeSeeds_Original:
     def test_basic(self):
         a = make_agent(
             hyParams={'NAGENTS': 3, 'NGENERATIONS': 2, 'NGAMESAVERAGED': 4},
@@ -870,7 +870,7 @@ class TestLoadModelFromMutationHistory:
         assert result is mock_model
 
 
-class TestLoadAgentModel:
+class TestLoadAgentModel_Original:
     def test_basic(self, tmp_path):
         a = make_agent(modelpth=str(tmp_path))
         mock_model = MagicMock()
@@ -894,7 +894,7 @@ class TestMultiprocessChunks:
         assert result == [[1], [2]]
 
 
-class TestInitArr:
+class TestInitArr_Original:
     def test_basic(self):
         a = make_agent()
         mock_flat = np.zeros(6, dtype=np.float64)
