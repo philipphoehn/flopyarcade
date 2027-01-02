@@ -17,7 +17,7 @@
 |---|------|-----------|--------|
 | 7 | Split `env_base.py` further | No source file > 800 lines | L |
 | 8 | Type hints on public API | `mypy --strict flopyarcade/__init__.py` passes | M |
-| 9 | MyPy `--strict` on core modules | CI runs mypy; 0 errors in core | L |
+| 9 | MyPy `--strict` on core modules (full strict migration) | `mypy --strict` exits 0 on every core module in CI | L |
 | 10 | Migrate `test_cov_*` padding tests | All tests verify behaviour, not coverage % | M |
 | 11 | Surrogate auto-download CLI | `flopyarcade-fetch --surrogates` + SHA-256 verify | S |
 | 12 | `CONTRIBUTING.md` + issue templates | New contributor can run tests in < 10 min | S |
