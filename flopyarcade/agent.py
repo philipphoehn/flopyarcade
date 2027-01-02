@@ -162,7 +162,7 @@ from tempfile import NamedTemporaryFile
 
 # avoiding freeze issues on Linux when loading Tensorflow model
 # https://github.com/keras-team/keras/issues/9964
-# https://stackoverflow.com/questions/40615795/pathos-enforce-spawning-on-linux
+# the fix is forcing the 'spawn' start method for all child processes
 pass  # handled in _core.py
 
 # to avoid thread erros
@@ -1889,8 +1889,8 @@ class FloPyAgent:
     def multiprocessChunks(self, function, chunk, parallelProcesses=None, wait=False, async_=True, sharedArr=None, sharedDict=None):
         """Process function in parallel given a chunk of arguments."""
 
-        # Pool object from pathos instead of multiprocessing library necessary
-        # as tensor.keras models are currently not pickleable
+        # Standard multiprocessing Pool; the 'spawn' start method is enforced
+        # in _core.py because forking is unsafe with loaded TensorFlow models
         # https://github.com/tensorflow/tensorflow/issues/32159
         if parallelProcesses == None:
             parallelProcesses = self.envSettings['NAGENTSPARALLEL']
@@ -1948,8 +1948,8 @@ class FloPyAgent:
         wait=False, async_=True, sharedArr=None, sharedDict=None, threadPool=False):
         """Process function in parallel given a chunk of arguments."""
 
-        # Pool object from pathos instead of multiprocessing library necessary
-        # as tensor.keras models are currently not pickleable
+        # Standard multiprocessing Pool; the 'spawn' start method is enforced
+        # in _core.py because forking is unsafe with loaded TensorFlow models
         # https://github.com/tensorflow/tensorflow/issues/32159
         if parallelProcesses == None:
             parallelProcesses = self.envSettings['NAGENTSPARALLEL']

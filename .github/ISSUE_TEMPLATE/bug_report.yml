@@ -1,0 +1,91 @@
+name: Bug report
+description: Something in FloPyArcade behaves incorrectly
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **Please do not report suspected vulnerabilities here.** Open a private
+        security advisory instead (see SECURITY.md).
+
+        A minimal reproduction is the single most useful thing you can provide.
+  - type: input
+    id: version
+    attributes:
+      label: FloPyArcade version
+      description: Output of `python -c "import flopyarcade; print(flopyarcade.__version__)"`
+      placeholder: 0.8.9
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Output of `python --version`
+      placeholder: Python 3.11.9
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: solver
+    attributes:
+      label: Solver backend
+      description: Which backend produced the behaviour you are reporting?
+      options:
+        - modflow (MODFLOW standalone binary)
+        - greens (surrogate lookup table)
+        - numba (Numba PCG)
+        - direct (SciPy LU)
+        - not applicable
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the observed behaviour and, if relevant, the expected behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: A short, self-contained snippet. Prefer the smallest envtype that reproduces it.
+      render: python
+      placeholder: |
+        from flopyarcade import FloPyEnv
+
+        env = FloPyEnv(ENVTYPE="1s-d", MODELNAME="repro")
+        env.reset()
+    validations:
+      required: true
+  - type: textarea
+    id: packages
+    attributes:
+      label: Installed packages
+      description: Output of `pip list`
+      render: text
+      placeholder: |
+        flopy         3.10.0
+        gymnasium     1.0.0
+        numpy         2.5.5
+        ...
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I searched the existing issues and this is not a duplicate
+          required: true
+        - label: I am reporting a bug on the current released version, not a private branch
+          required: false
