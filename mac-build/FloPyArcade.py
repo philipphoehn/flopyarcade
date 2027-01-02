@@ -8,7 +8,8 @@
 
 # imports for environments
 from matplotlib import use as matplotlibBackend
-try: matplotlibBackend('TkAgg')
+try:
+    matplotlibBackend('TkAgg')
 except:
     matplotlibBackend('Agg')
 from flopy.modflow import Modflow, ModflowBas, ModflowDis, ModflowLpf
@@ -300,8 +301,10 @@ class FloPyAgent():
                             self.tempPrevModelPrefix + '_noveltyArchive.p'))
                         self.noveltyItemCount = len(self.noveltyArchive.keys())
                 sortedParentIdxs, continueFlag, breakFlag = self.resumeGenetic()
-                if continueFlag: continue
-                if breakFlag: break
+                if continueFlag:
+                    continue
+                if breakFlag:
+                    break
 
                 if self.noveltySearch:
                     # regenerating list of unique and duplicate agents
@@ -630,10 +633,12 @@ class FloPyAgent():
                 self.gameReward += reward
                 if self.envSettings['RENDER']:
                     if not iGame % self.envSettings['RENDEREVERY']:
-                        if not done: env.render()
+                        if not done:
+                            env.render()
                 current_state = new_state
                 step += 1
-                if done: break
+                if done:
+                    break
 
             if not env.success:
                 self.gameReward = 0.0
@@ -967,8 +972,10 @@ class FloPyAgent():
             agentModel = model_from_json(json_config)
             agentModel.load_weights(modelPrefix + 'Weights.h5')
         if not exists(modelPrefix + '.json'):
-            try: agentModel = load_model(modelPrefix + '.model', compile=compiled)
-            except: agentModel = load_model(modelPrefix + '.h5', compile=compiled)
+            try:
+                agentModel = load_model(modelPrefix + '.model', compile=compiled)
+            except:
+                agentModel = load_model(modelPrefix + '.h5', compile=compiled)
             json_config = agentModel.to_json()
             with open(modelPrefix + '.json', 'w') as json_file:
                 json_file.write(json_config)
@@ -2648,16 +2655,19 @@ class FloPyEnv():
         try:
             self.ax.cla()
             self.ax.clear()
-        except: pass
+        except:
+            pass
         try:
             self.ax2.cla()
             self.ax2.clear()
-        except: pass
+        except:
+            pass
         if self.ENVTYPE == '1' or self.ENVTYPE == '3' or self.ENVTYPE == '4':
             try:
                 self.ax3.cla()
                 self.ax3.clear()
-            except: pass
+            except:
+                pass
 
     def renderAnimationFromFiles(self):
         """Create animation of fulll game run.
