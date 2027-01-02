@@ -298,17 +298,6 @@ Known issues
 cannot be resolved. This is tracked as a known issue and is not fixed in the
 documentation.
 
-``flopyarcade-benchmark`` currently raises on startup at every invocation on
-``main`` (commit ``ab3eabf``):
-
-.. code-block:: text
-
-    TypeError: FloPyArcade.__init__() got an unexpected keyword argument 'solverBackend'
-
-``flopyarcade/benchmark.py`` forwards ``solverBackend=`` to ``FloPyArcade``,
-whose constructor has no such parameter and no ``**kwargs``. This affects all
-flags, including runs that omit ``--solver-backend``. Tracked as a known issue.
-
 See also
 --------
 

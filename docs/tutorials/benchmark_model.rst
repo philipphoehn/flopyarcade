@@ -176,25 +176,9 @@ Useful variations
     # RLlib checkpoint directory
     flopyarcade-benchmark --model ./dqn_checkpoint --envtype 3s-d --games 100
 
-    # Compare solver backends (see Known issue below)
+    # Compare solver backends
     flopyarcade-benchmark --model my_model.keras --envtype 1s-d \
         --games 100 --solver-backend numba
-
-Known issue
------------
-
-On ``main`` (commit ``ab3eabf``) ``flopyarcade-benchmark`` fails before the first
-game with
-
-.. code-block:: text
-
-    TypeError: FloPyArcade.__init__() got an unexpected keyword argument 'solverBackend'
-
-``flopyarcade/benchmark.py`` forwards ``solverBackend=`` to ``FloPyArcade``,
-which does not accept that keyword. The failure is independent of ``--model`` and
-occurs for every invocation, so the commands on this page describe the intended
-interface and documented flags rather than a run that currently completes. Track
-the issue before relying on numbers from this tool.
 
 See also
 --------

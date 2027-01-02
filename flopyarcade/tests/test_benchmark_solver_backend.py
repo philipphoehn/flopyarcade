@@ -43,6 +43,23 @@ class TestBenchmarkSolverBackendCLI:
         src = inspect.getsource(b.run_benchmark)
         assert 'solverBackend' in src, "run_benchmark must pass solverBackend to FloPyArcade"
 
+    def test_arcade_accepts_solver_backend_kwarg(self):
+        """FloPyArcade accepts a solverBackend kwarg."""
+        import inspect
+        from flopyarcade.arcade import FloPyArcade
+        sig = inspect.signature(FloPyArcade.__init__)
+        assert 'solverBackend' in sig.parameters
+        assert sig.parameters['solverBackend'].default is None
+
+    def test_arcade_solver_backend_maps_to_env_config(self):
+        """solverBackend is translated to the env solver_backend kwarg."""
+        from flopyarcade.arcade import FloPyArcade
+        game = FloPyArcade.__new__(FloPyArcade)
+        game.SOLVERBACKEND = 'numba'
+        assert game._solver_backend_kwargs() == {'solver_backend': 'numba'}
+        game.SOLVERBACKEND = None
+        assert game._solver_backend_kwargs() == {}
+
     def test_cli_main_exists(self):
         """_cli_main entry point is callable."""
         from flopyarcade.benchmark import _cli_main

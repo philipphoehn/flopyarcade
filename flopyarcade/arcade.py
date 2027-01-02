@@ -133,7 +133,8 @@ class FloPyArcade:
                  flagManualControl=False, actions=None, flagRender=False,
                  keepTimeSeries=False, ENVTYPE='1s-d', nLay=1, nRow=100,
                  nCol=100, OBSPREP='perceptron', flagBlit=True,
-                 smoothFrames=4, smoothSubdiv=10, actionBar=True):
+                 smoothFrames=4, smoothSubdiv=10, actionBar=True,
+                 solverBackend=None):
         """Constructor.
 
         Args:
@@ -156,6 +157,9 @@ class FloPyArcade:
             nRow (int, optional): Number of rows. Defaults to 100.
             nCol (int, optional): Number of columns. Defaults to 100.
             OBSPREP (str, optional): Observation prep. Defaults to 'perceptron'.
+            solverBackend (str, optional): Per-step flow solver passed to the
+            environment ('numba', 'direct', 'mf6_prt' or 'mf2005').
+            Defaults to None, which keeps the MODFLOW subprocess.
         
         """
         self._init_config(
@@ -163,14 +167,15 @@ class FloPyArcade:
             PATHMF2005, PATHMP6, surrogateSimulator, flagSavePlot,
             flagManualControl, actions, flagRender, keepTimeSeries,
             ENVTYPE, nLay, nRow, nCol, OBSPREP, flagBlit,
-            smoothFrames, smoothSubdiv, actionBar
+            smoothFrames, smoothSubdiv, actionBar, solverBackend
         )
 
     def _init_config(self, agent, modelNameLoad, modelName, animationFolder,
                      NAGENTSTEPS, PATHMF2005, PATHMP6, surrogateSimulator,
                      flagSavePlot, flagManualControl, actions, flagRender,
                      keepTimeSeries, ENVTYPE, nLay, nRow, nCol, OBSPREP,
-                     flagBlit=True, smoothFrames=4, smoothSubdiv=10, actionBar=True):
+                     flagBlit=True, smoothFrames=4, smoothSubdiv=10, actionBar=True,
+                     solverBackend=None):
         """Initialize configuration for FloPyArcade.
 
         Args:
@@ -179,6 +184,7 @@ class FloPyArcade:
         
         """
         self.ENVTYPE = str(ENVTYPE)
+        self.SOLVERBACKEND = solverBackend
         self.PATHMF2005 = PATHMF2005
         self.PATHMP6 = PATHMP6
         self.SURROGATESIMULATOR = surrogateSimulator
@@ -235,6 +241,16 @@ class FloPyArcade:
         if returnReward:
             return self.rewardTotal
 
+    def _solver_backend_kwargs(self):
+        """Keyword arguments selecting the per-step flow solver.
+
+        Returns:
+            dict: ``{'solver_backend': ...}`` when a backend was requested,
+                otherwise an empty dict so the environment keeps its default.
+        """
+        backend = getattr(self, 'SOLVERBACKEND', None)
+        return {} if not backend else {'solver_backend': backend}
+
     def _setup_env(self, env, ENVTYPE, seed):
         """Set up or assign the FloPy environment.
 
@@ -256,7 +272,8 @@ class FloPyArcade:
                 flagManualControl=self.MANUALCONTROL, flagRender=self.RENDER,
                 NAGENTSTEPS=self.NAGENTSTEPS, nLay=self.nLay, nRow=self.nRow,
                 nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True,
-                surrogate=self.SURROGATESIMULATOR
+                surrogate=self.SURROGATESIMULATOR,
+                **self._solver_backend_kwargs()
             )
             self.env._blit_enabled = self.BLIT
             self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES
@@ -275,7 +292,8 @@ class FloPyArcade:
                 ANIMATIONFOLDER=self.ANIMATIONFOLDER, flagSavePlot=self.SAVEPLOT,
                 flagManualControl=self.MANUALCONTROL, flagRender=self.RENDER,
                 NAGENTSTEPS=self.NAGENTSTEPS, nLay=self.nLay, nRow=self.nRow,
-                nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True
+                nCol=self.nCol, OBSPREP=self.OBSPREP, initWithSolution=True,
+                **self._solver_backend_kwargs()
             )
             self.env._blit_enabled = self.BLIT
             self.env.SMOOTH_TRAJ_FRAMES = self.SMOOTH_FRAMES
