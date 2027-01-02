@@ -248,7 +248,8 @@ class FloPyArcade:
             dict: ``{'solver_backend': ...}`` when a backend was requested,
                 otherwise an empty dict so the environment keeps its default.
         """
-        return {} if not self.SOLVERBACKEND else {'solver_backend': self.SOLVERBACKEND}
+        backend = getattr(self, 'SOLVERBACKEND', None)
+        return {} if not backend else {'solver_backend': backend}
 
     def _setup_env(self, env, ENVTYPE, seed):
         """Set up or assign the FloPy environment.
